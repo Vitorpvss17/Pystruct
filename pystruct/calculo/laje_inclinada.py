@@ -47,11 +47,11 @@ class SecaoLaje:
 
 def dimensionar_secao(
     md: float, altura: float, c: float, fck: float, ca: float,
-    espessura: float, bitola: float, bitola_sec: float,
+    espessura: float, bitola: float, bitola_sec: float, as_min: float | None = None,
 ) -> SecaoLaje:
     """Dimensiona a faixa de 1 m. `altura` é a altura usada no cálculo de d (cm)."""
     d = altura - c - DIAMETRO_ESTIMADO / 2
-    res_flexao = flexao.dimensionar(md, fck, ca, d, FAIXA)
+    res_flexao = flexao.dimensionar(md, fck, ca, d, FAIXA, as_min)
     return SecaoLaje(
         d=d,
         flexao=res_flexao,

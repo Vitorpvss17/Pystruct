@@ -55,10 +55,28 @@ def ler_campos(campos: dict[str, CampoNumero]) -> dict[str, float] | None:
     return valores if ok else None
 
 
+async def salvar_texto(nome: str, texto: str) -> None:
+    """Salva o texto num arquivo escolhido pelo usuário; no navegador vira um download."""
+    extensao = nome.rsplit(".", 1)[-1]
+    await ft.FilePicker().save_file(
+        file_name=nome,
+        file_type=ft.FilePickerFileType.CUSTOM,
+        allowed_extensions=[extensao],
+        src_bytes=texto.encode("utf-8"),
+    )
+
+
 def secao(titulo: str, controles: list[ft.Control]) -> ft.Control:
     return ft.Column(
         [ft.Text(titulo, theme_style=ft.TextThemeStyle.TITLE_MEDIUM), ft.ResponsiveRow(controles)],
         spacing=8,
+    )
+
+
+def linha_erro(mensagem: str) -> ft.Control:
+    return ft.Row(
+        [ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
+         ft.Text(mensagem, color=ft.Colors.ERROR, expand=True)],
     )
 
 
@@ -99,12 +117,7 @@ class CartaoResultado(ft.Card):
 
     def mostrar_erro(self, mensagem: str) -> None:
         self.linhas, self.erro = [], mensagem
-        self.lista.controls = [
-            ft.Row(
-                [ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
-                 ft.Text(mensagem, color=ft.Colors.ERROR, expand=True)],
-            )
-        ]
+        self.lista.controls = [linha_erro(mensagem)]
 
     @staticmethod
     def _linha(linha: Linha) -> ft.Control:

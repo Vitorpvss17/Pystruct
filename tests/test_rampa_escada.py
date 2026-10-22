@@ -50,7 +50,15 @@ def test_escada_geometria():
     assert res.alfa == pytest.approx(math.degrees(alfa))
     assert res.h1 == pytest.approx(10 / math.cos(alfa))
     assert res.hm == pytest.approx(res.h1 + 17.5 / 2)
-    assert res.d == pytest.approx(res.hm - 2.5 - 0.5)
+    # d sai da laje h, sem os degraus
+    assert res.d == pytest.approx(10 - 2.5 - 0.5)
+
+
+def test_escada_peso_proprio_e_armadura_minima():
+    res = escada.dimensionar(dados_escada())
+    assert res.carga == pytest.approx((res.hm / 100 * 25 + 1.0 + 3.0) * 1.4)
+    # NBR 6118: 0,15% de bw·h, com bw = 100 cm
+    assert res.flexao.as_min == pytest.approx(0.0015 * 100 * 10)
 
 
 def test_escada_sobrecarga_de_acesso():

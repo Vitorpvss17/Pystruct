@@ -1,8 +1,13 @@
 """Testes das telas Flet, sem abrir janela: o Flet só atualiza a tela ao fim dos eventos."""
+import flet.canvas as cv
 import pytest
 
+from pystruct.app import desenho_laje, desenho_viga
+from pystruct.app.tela_laje import TelaLaje
 from pystruct.app.tela_laje_inclinada import TelaEscada, TelaRampa
-from pystruct.calculo import escada, rampa
+from pystruct.app.tela_viga import TelaViga
+from pystruct.calculo import escada, laje, rampa, viga, viga_continua
+from pystruct.formatacao import formatar
 
 RAMPA = dict(v="0,3", h="1,2", espessura="20", c="2,5", ca="50", fck="25", rev="1", bitola="10", bitola_sec="6,3")
 ESCADA = dict(h="3", espelho="17,5", piso="28", espessura="10", c="2,5", ca="50", fck="25",
@@ -65,7 +70,201 @@ def test_erro_do_calculo_aparece_no_cartao():
 
 def test_aviso_quando_secao_nao_e_ductil():
     tela = TelaEscada()
-    preencher(tela, {**ESCADA, "h": "7", "espessura": "6", "fck": "15"})  # x/d ≈ 0,52
+    preencher(tela, {**ESCADA, "h": "4"})  # x/d ≈ 0,55
     tela.calcular()
     assert tela.resultado.erro is None
     assert linha(tela, "x/d").alerta
+
+
+# viga
+
+def preencher_vao(analise, k, q, L):
+    analise.vaos[k]["q"].value = q
+    analise.vaos[k]["L"].value = L
+
+
+def textos(formas):
+    return [f.value for f in formas if isinstance(f, cv.Text)]
+
+
+def test_viga_vao_sem_comprimento():
+    analise = TelaViga().analise
+    preencher_vao(analise, 0, "10", "0")
+    analise.calcular()
+    assert "positivo" in analise.erro
+    assert analise.botao_memoria.disabled
+
+
+def test_viga_balanco_ligado_sem_carga_marca_o_campo():
+    analise = TelaViga().analise
+    preencher_vao(analise, 0, "10", "4")
+    analise.bal_esq.chave.value = True
+    analise.bal_esq._alternar()
+    assert not analise.bal_esq.campos["q"].disabled
+    analise.calcular()
+    assert analise.erro == "Corrija os campos marcados."
+    assert analise.bal_esq.campos["q"].error
+
+    # desligar o balanço volta a permitir o cálculo
+    analise.bal_esq.chave.value = False
+    analise.bal_esq._alternar()
+    analise.calcular()
+    assert analise.erro is None and analise.resultado is not None
+
+
+def test_viga_adicionar_e_remover_vaos():
+    analise = TelaViga().analise
+    assert analise.botao_remover.disabled
+    analise.adicionar_vao()
+    analise.adicionar_vao()
+    assert len(analise.vaos) == len(analise.linhas_vaos.controls) == 3
+    assert textos(analise.esquema.canvas.shapes) == ["vão 1", "vão 2", "vão 3"]
+    analise.remover_vao()
+    analise.remover_vao()
+    analise.remover_vao()  # o último vão não é removido
+    assert len(analise.vaos) == 1 and analise.botao_remover.disabled
+
+
+def test_viga_momento_da_analise_vai_para_o_dimensionamento():
+    tela = TelaViga()
+    analise = tela.analise
+    analise.adicionar_vao()
+    preencher_vao(analise, 0, "10", "4")
+    preencher_vao(analise, 1, "10", "4")
+    analise.bal_dir.chave.value = True
+    analise.bal_dir._alternar()
+    analise.bal_dir.campos["q"].value = "10"
+    analise.bal_dir.campos["L"].value = "1"
+    analise.calcular()
+    assert analise.erro is None
+
+    esperado = viga_continua.analisar([10, 10], [4, 4], 30e6, 26785, balanco_dir=viga_continua.Balanco(10, 1))
+    assert analise.resultado.momentos_apoio == pytest.approx(esperado.momentos_apoio)
+    assert len(analise.tabela.rows) == 3
+    assert analise.tabela.rows[1].cells[1].content.value == formatar(esperado.momentos_apoio[1])
+
+    # diagrama com os valores dos apoios e dos máximos positivos
+    rotulos = textos(analise.diagrama.canvas.shapes)
+    assert formatar(esperado.momentos_apoio[1], 2) in rotulos
+    assert formatar(esperado.momentos_positivos[0], 2) in rotulos
+
+    # o maior momento em módulo vem pré-selecionado: apoio central de 2 vãos iguais
+    assert analise.escolha_momento.value == "Apoio 2 (negativo)"
+    analise.enviar_momento()
+    dim = tela.dimensionamento
+    assert dim.mk.valor() == pytest.approx(abs(esperado.momentos_apoio[1]), abs=1e-3)
+    assert "Apoio 2" in dim.mk.helper
+    assert tela.abas.selected_index == 1
+
+    # editar Mk à mão apaga a indicação de origem
+    dim.mk.value = "50"
+    dim._mk_alterado()
+    assert dim.mk.helper is None
+
+
+SECAO = dict(mk="80", fck="25", altura="50", base="20", c="2,5", fil="1,6", fit="0,5", ca="50", bitola="16")
+
+
+def test_viga_dimensionamento_igual_ao_back_end():
+    dim = TelaViga().dimensionamento
+    preencher(dim, SECAO)
+    dim.calcular()
+    assert dim.resultado.erro is None and not dim.botao_autocad.disabled
+    esperado = viga.dimensionar(viga.DadosSecaoViga(mk=80, fck=25, altura=50, base=20, c=2.5, fil=1.6,
+                                                    fit=0.5, ca=50, bitola=16))
+    assert linha(dim, "Md").valor == pytest.approx(esperado.md)
+    assert linha(dim, "Área de aço calculada").valor == pytest.approx(esperado.flexao.as_calc)
+    assert linha(dim, "Número de barras").valor.startswith(str(esperado.distribuicao.n_barras))
+
+
+def test_viga_secao_estreita_demais():
+    dim = TelaViga().dimensionamento
+    preencher(dim, {**SECAO, "mk": "5", "base": "6"})
+    dim.calcular()
+    assert "largura" in dim.resultado.erro
+    assert dim.botao_autocad.disabled and dim.ultimo is None
+
+
+def test_diagrama_sem_resultado_fica_vazio():
+    assert TelaViga().analise.diagrama.canvas.shapes == []
+
+
+def test_esquema_com_balancos_ocupa_a_largura():
+    formas = desenho_viga.esquema(2, True, True, 400, 130)
+    viga_linha = formas[0]
+    assert (viga_linha.x1, viga_linha.x2) == (desenho_viga.MARGEM, 400 - desenho_viga.MARGEM)
+
+
+# laje
+
+LAJE = dict(horizontal="4,86", vertical="4,86", espessura="10", c="2", ca="50", fck="25",
+            revestimento="2", acidental="2,4", bitola="8", bitola_sec="5")
+
+
+def textos_planta(tela):
+    return [s.value for s in tela.planta.canvas.shapes if isinstance(s, cv.Text)]
+
+
+def test_laje_bastos_l5_na_tela():
+    # Bastos, Lajes de Concreto (2005), exemplo 3.18, laje L5: tipo 6, p = 6,90 kN/m²
+    tela = TelaLaje()
+    preencher(tela, LAJE)
+    for dropdown in tela.vinculos.values():
+        dropdown.value = laje.Vinculo.ENGASTADA.value
+    tela.calcular()
+    assert tela.resultado.erro is None
+    assert linha(tela, "Laje armada em").valor.startswith("Duas direções, tipo 6")
+    assert linha(tela, "Reação na borda esquerda").valor == pytest.approx(8.38, abs=0.01)
+    assert "tipo 6" in textos_planta(tela)
+    assert "8,38" in textos_planta(tela)
+
+
+def test_laje_uma_direcao_com_vao_horizontal_maior():
+    # vão horizontal maior: lx é o vertical, e as bordas x do cálculo viram inferior/superior
+    tela = TelaLaje()
+    preencher(tela, {**LAJE, "horizontal": "6", "vertical": "2"})
+    tela.vinculos["inferior"].value = laje.Vinculo.ENGASTADA.value
+    tela.calcular()
+    assert tela.resultado.erro is None
+    assert linha(tela, "Laje armada em").valor.startswith("Uma direção")
+    p = linha(tela, "Carga total p").valor
+    assert linha(tela, "Reação na borda inferior").valor == pytest.approx(5 / 8 * p * 2)
+    assert linha(tela, "Reação na borda superior").valor == pytest.approx(3 / 8 * p * 2)
+    assert linha(tela, "Reação na borda esquerda").valor == 0
+    assert linha(tela, "Negativo, bordas inferior/superior: Mk").valor == pytest.approx(-p * 4 / 8)
+    assert linha(tela, "Armadura de distribuição")
+
+
+def test_laje_borda_livre_em_duas_direcoes_mostra_erro():
+    tela = TelaLaje()
+    preencher(tela, LAJE)
+    tela.vinculos["direita"].value = laje.Vinculo.LIVRE.value
+    tela.calcular()
+    assert "livre" in tela.resultado.erro
+
+
+def test_laje_trocar_vinculo_limpa_o_resultado():
+    tela = TelaLaje()
+    preencher(tela, LAJE)
+    tela.calcular()
+    assert tela.resultado.linhas
+    tela.vinculos["esquerda"].value = laje.Vinculo.ENGASTADA.value
+    tela._entrada_alterada()
+    assert not tela.resultado.linhas and tela.res is None
+
+
+def test_planta_da_laje_desenha_engaste_com_hachuras():
+    bordas = dict.fromkeys(desenho_laje.BORDAS, laje.Vinculo.APOIADA)
+    so_apoios = desenho_laje.planta(4, 3, bordas, 400, 230)
+    com_engaste = desenho_laje.planta(4, 3, {**bordas, "esquerda": laje.Vinculo.ENGASTADA}, 400, 230)
+    assert len(com_engaste) > len(so_apoios) + 5
+
+
+def test_planta_acompanha_os_vaos_digitados():
+    tela = TelaLaje()
+    assert not any(t.endswith(" m") for t in textos_planta(tela))  # sem vãos, sem cotas
+    tela.campos["horizontal"].value = "3"
+    tela.campos["horizontal"].on_change(None)
+    tela.campos["vertical"].value = "4,5"
+    tela.campos["vertical"].on_change(None)
+    assert {"3,00 m", "4,50 m"} <= set(textos_planta(tela))

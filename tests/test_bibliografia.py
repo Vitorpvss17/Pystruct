@@ -1,0 +1,76 @@
+"""Validação com exemplos resolvidos da pasta `bibliografia/`.
+
+Cada caso cita a fonte e a página. Os livros usam tabelas (Kc, Ks), que
+arredondam Ks em três casas; por isso As é comparado com 3% de tolerância.
+"""
+import pytest
+
+from pystruct.calculo import escada, flexao
+
+# (fonte, Md em kN·m, fck MPa, d cm, bw cm, x/d esperado, As esperado cm²)
+CASOS_FLEXAO = [
+    ("Bastos, Vigas, 16.12 (p. 59): viga biapoiada C20", 350.0, 20, 77, 20, 0.35, 12.27),
+    ("Bastos, Vigas, 19.7.3 (p. 83): VS1 apoio P2", 161.10, 30, 55, 19, 0.21, 7.32),
+    ("Bastos, Vigas, 19.7.5 (p. 85): VS1 apoio P3", 45.11, 30, 57, 19, 0.05, 1.82),
+    ("Bastos, Vigas, 19.7.6 (p. 86): VS1 tramo 1", 122.29, 30, 57, 19, 0.15, 5.15),
+    ("Melges et al., Escadas, tab. 4 (p. 44): my", 4.754, 20, 9, 100, None, 1.27),
+    ("Melges et al., Escadas, tab. 4 (p. 44): myb", 8.047, 20, 9, 100, None, 2.15),
+    ("Gelain (2016), quadro 7 (p. 79): escada longitudinal", 46.86, 30, 16.5, 100, 0.12, 6.87),
+    ("Bastos, Lajes, 3.18.5 (p. 61): negativo L2/L3", 21.77, 25, 10, 100, None, 5.44),
+]
+
+
+@pytest.mark.parametrize(
+    "md, fck, d, bw, x_d, as_esperado",
+    [caso[1:] for caso in CASOS_FLEXAO],
+    ids=[caso[0] for caso in CASOS_FLEXAO],
+)
+def test_flexao_exemplos_resolvidos(md, fck, d, bw, x_d, as_esperado):
+    res = flexao.dimensionar(md, fck, 50, d, bw)
+    assert res.as_calc == pytest.approx(as_esperado, rel=0.03)
+    if x_d is not None:
+        assert res.x_d == pytest.approx(x_d, abs=0.01)
+
+
+def test_flexao_gelain_linha_neutra():
+    # Gelain (2016), quadro 7: x = 2,05 cm (fórmula fechada, sem tabela)
+    res = flexao.dimensionar(46.86, 30, 50, 16.5, 100)
+    assert res.x == pytest.approx(2.05, abs=0.01)
+
+
+def test_escada_geometria_melges():
+    # Melges et al., Escadas, item 7.2 (p. 40): s = 30 cm, e = 16,67 cm, h = 10 cm
+    res = escada.dimensionar(escada.DadosEscada(
+        h=3.0, espelho=16.67, piso=30, espessura=10, c=2, ca=50, fck=20,
+        rev=1.0, com_acesso=True, bitola=10, bitola_sec=6.3,
+    ))
+    assert res.alfa == pytest.approx(29.06, abs=0.01)
+    assert res.h1 == pytest.approx(11.44, abs=0.01)
+    assert res.hm == pytest.approx(19.78, abs=0.01)
+
+
+def dados_escada_gelain():
+    # Gelain (2016), 7.1 a 7.3: 17 degraus, vão de 4,76 m, piso a piso de 3,00 m,
+    # h = 19 cm, C30, CA-50, c = 2 cm, revestimento 1 kN/m², acidental 3 kN/m²
+    return escada.DadosEscada(
+        h=4.76, espelho=300 / 17, piso=476 / 17, espessura=19, c=2, ca=50, fck=30,
+        rev=1.0, com_acesso=True, bitola=10, bitola_sec=6.3,
+    )
+
+
+def test_escada_momento_gelain():
+    # Gelain (2016), quadro 7 (p. 79): Md = 46,86 kN·m/m
+    res = escada.dimensionar(dados_escada_gelain())
+    assert res.md == pytest.approx(46.86, rel=0.01)
+
+
+def test_escada_altura_util_gelain():
+    # Gelain (2016), quadro 7 (p. 79): d = h − c − φ/2 = 16,50 cm
+    res = escada.dimensionar(dados_escada_gelain())
+    assert res.d == pytest.approx(16.5)
+
+
+def test_escada_armadura_minima_gelain():
+    # Gelain (2016), quadro 7 (p. 79): As,mín = 0,15% · 100 · 19 = 2,85 cm²/m
+    res = escada.dimensionar(dados_escada_gelain())
+    assert res.flexao.as_min == pytest.approx(2.85)

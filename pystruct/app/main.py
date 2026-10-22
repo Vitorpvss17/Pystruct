@@ -3,25 +3,16 @@ from __future__ import annotations
 
 import flet as ft
 
+from .tela_laje import TelaLaje
 from .tela_laje_inclinada import TelaEscada, TelaRampa
-
-
-class TelaEmMigracao:
-    titulo = "Viga"
-
-    def __init__(self):
-        self.raiz = ft.Column(
-            [
-                ft.Text(self.titulo, theme_style=ft.TextThemeStyle.HEADLINE_SMALL),
-                ft.Text("A viga ainda está sendo migrada. Use por enquanto a versão desktop: python -m pystruct"),
-            ]
-        )
+from .tela_viga import TelaViga
 
 
 TELAS = [
     (TelaRampa, ft.Icons.ACCESSIBLE),
     (TelaEscada, ft.Icons.STAIRS),
-    (TelaEmMigracao, ft.Icons.HORIZONTAL_RULE),
+    (TelaViga, ft.Icons.HORIZONTAL_RULE),
+    (TelaLaje, ft.Icons.GRID_ON),
 ]
 
 

@@ -23,8 +23,11 @@ Legenda: ✅ concluído · 🔄 em andamento · ⬜ pendente · ❓ precisa de d
 | ✅ | Usar o resultado da análise da viga no dimensionamento | Lista de momentos + botão "Dimensionar este momento" preenche Mk (2026-10-21) |
 | ✅ | Cálculo de vigas com balanço | Momento do balanço entra como momento conhecido no apoio extremo; conferido com a equação dos três momentos (2026-10-21) |
 | ✅ | Unificar Rampa e Escada (ambas são laje inclinada) | `calculo/laje_inclinada.py` e `ui/janela_laje_inclinada.py`; diferenças da seção 5 preservadas (2026-10-21) |
-| 🔄 | Trocar a interface tkinter por Flet | `pystruct/app/`. Rampa e Escada prontas e testadas no navegador; falta a Viga (análise com diagrama, dimensionamento, exportações) |
-| ⬜ | Remover `pystruct/ui/` (tkinter) e o `ttkbootstrap` | Depois que a Viga estiver no Flet |
+| ✅ | Trocar a interface tkinter por Flet | `pystruct/app/`. Rampa, Escada e Viga prontas e testadas no navegador (2026-10-22) |
+| ✅ | Canvas comum em `app/desenho.py` (`Desenho`, traços e textos) | Usado pela viga e pela laje (2026-10-22) |
+| ✅ | Desenhos da viga no canvas do Flet | `app/desenho_viga.py`: esquema e diagrama de momentos redimensionam com a tela, cores do tema claro/escuro, sem matplotlib (2026-10-22) |
+| ⬜ | Conferir "Salvar memória" e "Script do AutoCAD" no desktop e no celular | Usam `FilePicker.save_file`; no navegador viram download. Ainda não testados com o app aberto |
+| ⬜ | Remover `pystruct/ui/` (tkinter) e o `ttkbootstrap` | A Viga já está no Flet; falta conferir os arquivos salvos (item acima). Junto: `tests/test_interface.py` e o matplotlib do `requirements.txt` |
 | ⬜ | Testar o app no celular | `flet run --android` / `--ios` com o app Flet no aparelho |
 | ⬜ | Gerar executável/instaladores | Com Flet: `flet build windows/apk/web` |
 
@@ -35,8 +38,8 @@ Legenda: ✅ concluído · 🔄 em andamento · ⬜ pendente · ❓ precisa de d
 | ✅ | Testes com pytest para o back-end | Flexão, armadura, rampa, escada, viga (com balanços), AutoCAD |
 | ✅ | Validar a viga contínua com casos de tabela e a equação dos três momentos | |
 | ✅ | Teste de regressão do script do AutoCAD contra o `Viga.scr` antigo | |
-| ⬜ | Validar com exemplos resolvidos do TCC/apostila (rampa, escada, viga) | Comparar números finais |
-| ✅ | Testes para os casos de erro da interface | `tests/test_interface.py`: campos inválidos, divisões por zero, fluxo análise → dimensionamento. Mais `tests/test_app.py` para as telas Flet. Total: 50 testes (2026-10-21) |
+| 🔄 | Validar com exemplos resolvidos da bibliografia (rampa, escada, viga) | `tests/test_bibliografia.py` usa `bibliografia/`: flexão confere com Bastos, Melges e Gelain (≤ 3%); geometria da escada confere com Melges. Escada inteira confere com o Gelain após as correções. Falta exemplo de rampa e de viga contínua com apoios simples: Bastos VS1/VS2 usa engaste elástico; UNICAMP EC802 vem de pórtico sem as cargas; Siqueira (2011) e o memorial da CEASA/SC só trazem quantitativos do Eberick (a rampa da CEASA é laje sobre o solo) |
+| ✅ | Testes para os casos de erro da interface | `tests/test_interface.py`: campos inválidos, divisões por zero, fluxo análise → dimensionamento. Mais `tests/test_app.py` para as telas Flet, incluindo a viga (análise → dimensionamento, desenhos). Total: 58 testes (2026-10-22) |
 
 ## 3. Higiene do repositório
 
@@ -71,12 +74,38 @@ Mantidos como no código original até você decidir:
 | Status | Ponto | Arquivo |
 |---|---|---|
 | ❓ | Parcela extra no Md da rampa: `100·1,4·(H/2)²/H` (= 35·H kN·m/m) | `calculo/rampa.py` |
-| ❓ | Peso próprio da escada usa `h1` e não `hm` | `calculo/escada.py` |
+| ✅ | Peso próprio da escada passou a usar `hm` | `calculo/escada.py`, como em Gelain (2016, eq. 5) e Melges (item 7.3) (2026-10-22) |
+| ✅ | `d` da escada passou a sair de `h` (d = h − c − φ/2), sem os degraus | `calculo/escada.py`, como em Gelain (eq. 21) e Melges (tab. 4: h = 10, d = 9) (2026-10-22) |
 | ❓ | Número de barras usa o As calculado mesmo quando As,mín governa | `rampa.py`, `escada.py`, `viga.py` |
-| ❓ | As,mín da viga = 0,15·d (fórmula de laje); para viga seria 0,15% de bw·h | `calculo/flexao.py` |
+| ✅ | As,mín da escada = 0,15%·100·h (NBR 6118) | `flexao.area_aco_minima_secao`; Gelain eq. 25 (2026-10-22). ρmín fixo em 0,15% vale até C30; acima disso a norma pede taxa maior |
+| ❓ | As,mín da rampa e da viga ainda é 0,15·d; a norma usa ρmín·bw·h | `calculo/flexao.py`. Bastos 19.7.1 (viga 19×60: 1,71 cm²) |
 | ❓ | Quando As < As,mín: a rampa diz "não permitida", a escada adota As,mín | `rampa.py` × `escada.py` |
 | ❓ | Diâmetro estimado fixo de 1 cm no `d` de rampa e escada | `DIAMETRO_ESTIMADO` |
 | ❓ | Unidade de E e I na viga (não altera esforços com seção constante) | `ui/janela_viga.py` |
+
+## 6. Lajes maciças
+
+Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, momentos pelas tabelas de Bares, com reações nas vigas, flecha, compatibilização de momentos e desenho/AutoCAD da armação. Cada etapa é validada com exemplos resolvidos da `bibliografia/`.
+
+| Status | Etapa | Observações |
+|---|---|---|
+| ✅ | 1. Laje armada em uma direção (λ > 2) | `calculo/laje.py`: faixa de 1 m apoiada, apoiada-engastada, biengastada e balanço; As,mín = 0,15%·b·h; barras pelo As adotado (já respeita As,mín); `tests/test_laje.py` (2026-10-22) |
+| ✅ | 2. Laje armada em duas direções (tabelas de Bares, tipos 1 a 6) | `calculo/tabelas_bares.py` extraído do PDF de Bastos, *Lajes de Concreto* (2005), tabelas A-1 e A-5 a A-10, pela posição dos números na página (sem digitação). Interpolação linear em λ. As,mín positiva = 0,67·0,15%·b·h. Validado com as 8 lajes do exemplo 3.18 (tabelas 17 e 18): momentos e reações conferem (2026-10-22) |
+| ✅ | 3. Reações nas vigas | Duas direções: tabelas de Bares (V = ν·p·lx/10), por borda, com ν' na borda engastada. Uma direção: reações da faixa nas bordas x1 e x2 (2026-10-22) |
+| ⬜ | Laje com borda livre em duas direções (tipos 7 a 10) | Tabelas A-2, A-4, A-11 e A-12 da mesma apostila |
+| ⬜ | Carga linear na ponta do balanço (2 kN/m da NBR 6120) e laje dividida em regiões com carga de parede | Exemplo 3.18, lajes L1 e L4 (figuras 54 a 57) |
+| ✅ | 4. Tela da laje no Flet | `app/tela_laje.py` e `app/desenho_laje.py`: vãos horizontal/vertical, vínculo de cada borda, planta em escala (engaste hachurado, borda livre tracejada) que acompanha os vãos digitados, reações escritas em cada borda e tipo da laje no centro. Testada no navegador (2026-10-22) |
+| ✅ | Espaçamento das barras da laje | Quando poucas barras bastam, a laje adota o espaçamento máximo (20 cm e 2h; 33 cm na distribuição) em vez de dizer "não permitido". Achado no teste do navegador: tipo 2B com As = 2,0 cm²/m dava φ8 c/ 25 (2026-10-22) |
+| ❓ | Rampa e escada ainda recusam a armadura quando o espaçamento passa do máximo | `armadura_principal_laje`/`armadura_secundaria_laje` com `ajustar_espacamento=True` resolveria; deixado como estava até você decidir |
+| ⬜ | 5. Flecha | Estádios I e II, inércia equivalente de Branson, flecha diferida, limite l/250 |
+| ⬜ | 6. Pavimento com várias lajes e compatibilização dos momentos negativos | Exige descrever a vizinhança entre as lajes |
+| ⬜ | 7. Desenho e script do AutoCAD da armação | Como já existe para a viga |
+| ❓ | ρmín fixo em 0,15% | Vale até C30; acima a NBR 6118 pede taxa maior (tabela 17.3) |
+| ❓ | Erros de impressão prováveis na fonte das tabelas | Tipo 2A µx salta de 7,56 (λ = 1,80) para 8,10 (λ = 1,85); tipo 5A µ'x = 8,81 em λ = 1,25 entre 7,72 e 8,59. Mantidos como publicados; o cálculo mostra aviso nessas faixas. Conferir com Pinheiro (EESC) ou outra edição |
+| ❓ | Bastos (2005) lê a linha de λ mais próxima; o Pystruct interpola | Ex.: L2 com λ = 1,03 → Bastos usa µx = 2,94 (linha 1,05); interpolado dá 2,84 |
+| ❓ | As,mín: Bastos (2005) usa 0,15·d; o Pystruct usa 0,15%·b·h (NBR 6118, como na escada) | Mesmo critério de Bastos, *Vigas* (2024) e Gelain |
+| ❓ | Mesmo d nas duas direções e nos negativos | Bastos usa d = h − 2,5 (positivos) e d = h − 2,0 (negativos, cobrimento 1,5 cm); a 2ª camada positiva teria d menor |
+| ❓ | Laje em uma direção: reação nula nas bordas y | Bastos (item 3.9, fig. 24) sugere, a favor da segurança, a carga do triângulo adjacente |
 
 ---
 
@@ -85,3 +114,9 @@ Mantidos como no código original até você decidir:
 - **2026-10-20**: Separação front/back, nova estrutura de pastas, solver de viga contínua generalizado, testes, correção dos bugs da seção 4.
 - **2026-10-21**: Primeiro commit da reorganização no GitHub; início da migração para Flet (rampa e escada).
 - **2026-10-21**: Rampa e escada unificadas como laje inclinada, viga com balanços, momento da análise enviado ao dimensionamento, testes da interface.
+- **2026-10-22**: Tela da viga no Flet (abas Análise e Dimensionamento, esquema e diagrama no canvas, memória e script do AutoCAD via FilePicker).
+- **2026-10-22**: Testes de validação com a bibliografia (`tests/test_bibliografia.py`): flexão confere; escada do Gelain confirma os pontos ❓ de peso próprio, `d` e As,mín.
+- **2026-10-22**: Escada corrigida conforme Gelain e Melges (peso próprio com `hm`, `d` a partir de `h`, As,mín = 0,15%·b·h). Lidos os 4 PDFs novos da bibliografia: nenhum tem exemplo reproduzível de rampa ou viga.
+- **2026-10-22**: Início das lajes maciças: cálculo da laje armada em uma direção (`calculo/laje.py`).
+- **2026-10-22**: Apostila *Lajes de Concreto* (Bastos, 2005) na bibliografia. Laje armada em duas direções pelas tabelas de Bares (tipos 1 a 6), reações por borda, avisos para coeficientes suspeitos da fonte; 114 testes.
+- **2026-10-22**: Tela da laje no Flet (quarta aba do app), planta com vínculos e reações, espaçamento máximo adotado nas barras da laje; 121 testes.

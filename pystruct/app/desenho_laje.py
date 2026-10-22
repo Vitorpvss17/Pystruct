@@ -1,0 +1,99 @@
+"""Planta da laje no canvas do Flet: contorno em escala, vínculos e reações.
+
+Convenção do desenho: apoio simples em linha contínua, engaste em linha grossa
+com hachuras para fora da laje e borda livre tracejada.
+"""
+from __future__ import annotations
+
+import flet as ft
+import flet.canvas as cv
+
+from ..calculo.laje import Vinculo
+from ..formatacao import formatar
+from .desenho import traco, texto
+
+MARGEM = 34             # espaço para as cotas e as reações fora da laje
+ESPACO_HACHURA = 9
+TAMANHO_HACHURA = 7
+
+COR_LAJE = ft.Colors.ON_SURFACE
+COR_ENGASTE = ft.Colors.PRIMARY
+COR_REACAO = ft.Colors.TERTIARY
+
+BORDAS = ("esquerda", "direita", "inferior", "superior")
+
+
+def _segmento(borda: str, x0: float, y0: float, x1: float, y1: float) -> tuple[float, float, float, float]:
+    """Extremidades da borda no retângulo (x0, y0) – (x1, y1), com y crescendo para baixo."""
+    return {
+        "esquerda": (x0, y0, x0, y1),
+        "direita": (x1, y0, x1, y1),
+        "superior": (x0, y0, x1, y0),
+        "inferior": (x0, y1, x1, y1),
+    }[borda]
+
+
+def _para_fora(borda: str) -> tuple[float, float]:
+    return {"esquerda": (-1, 0), "direita": (1, 0), "superior": (0, -1), "inferior": (0, 1)}[borda]
+
+
+def _borda(borda: str, vinculo: Vinculo, retangulo: tuple[float, float, float, float]) -> list[cv.Shape]:
+    a, b, c, d = _segmento(borda, *retangulo)
+    if vinculo == Vinculo.LIVRE:
+        return [cv.Line(a, b, c, d, traco(COR_LAJE, 1.5, [6, 4]))]
+    if vinculo == Vinculo.APOIADA:
+        return [cv.Line(a, b, c, d, traco(COR_LAJE, 2))]
+    fx, fy = _para_fora(borda)
+    comprimento = abs(c - a) + abs(d - b)
+    n = max(int(comprimento / ESPACO_HACHURA), 1)
+    formas: list[cv.Shape] = [cv.Line(a, b, c, d, traco(COR_ENGASTE, 3.5))]
+    for k in range(n + 1):
+        t = k / n
+        x, y = a + t * (c - a), b + t * (d - b)
+        # hachura inclinada a 45°, para fora da laje
+        dx = fx * TAMANHO_HACHURA + (fy != 0) * TAMANHO_HACHURA * 0.7
+        dy = fy * TAMANHO_HACHURA + (fx != 0) * TAMANHO_HACHURA * 0.7
+        formas.append(cv.Line(x, y, x + dx, y + dy, traco(COR_ENGASTE, 1)))
+    return formas
+
+
+def planta(
+    horizontal: float, vertical: float, bordas: dict[str, Vinculo], largura: float, altura: float,
+    reacoes: dict[str, float] | None = None, centro: str = "",
+) -> list[cv.Shape]:
+    """Contorno da laje em escala com os vínculos; com o resultado, mostra as reações (kN/m)."""
+    com_cotas = horizontal > 0 and vertical > 0
+    if not com_cotas:  # vão ainda não digitado: quadrado sem cotas
+        horizontal = vertical = 1.0
+    escala = min((largura - 2 * MARGEM) / horizontal, (altura - 2 * MARGEM) / vertical)
+    w, h = horizontal * escala, vertical * escala
+    x0, y0 = (largura - w) / 2, (altura - h) / 2
+    retangulo = (x0, y0, x0 + w, y0 + h)
+
+    formas: list[cv.Shape] = [
+        cv.Rect(x0, y0, w, h, paint=ft.Paint(color=ft.Colors.with_opacity(0.08, COR_LAJE))),
+    ]
+    for borda in BORDAS:
+        formas += _borda(borda, bordas[borda], retangulo)
+
+    # cotas: vão horizontal acima e vão vertical à esquerda, por dentro da margem
+    formas += [] if not com_cotas else [
+        texto(x0 + w / 2, y0 - TAMANHO_HACHURA - 4, f"{formatar(horizontal, 2)} m", ft.Alignment.BOTTOM_CENTER),
+        cv.Text(x0 - TAMANHO_HACHURA - 4, y0 + h / 2, f"{formatar(vertical, 2)} m",
+                style=ft.TextStyle(size=11, color=ft.Colors.ON_SURFACE_VARIANT),
+                alignment=ft.Alignment.BOTTOM_CENTER, rotate=-1.5708),
+    ]
+    if centro:
+        formas.append(texto(x0 + w / 2, y0 + h / 2, centro, ft.Alignment.CENTER, COR_LAJE))
+    if reacoes:
+        recuo = 6
+        posicoes = {
+            "esquerda": (x0 + recuo, y0 + h / 2, ft.Alignment.CENTER_LEFT),
+            "direita": (x0 + w - recuo, y0 + h / 2, ft.Alignment.CENTER_RIGHT),
+            "superior": (x0 + w / 2, y0 + recuo, ft.Alignment.TOP_CENTER),
+            "inferior": (x0 + w / 2, y0 + h - recuo, ft.Alignment.BOTTOM_CENTER),
+        }
+        for borda, (x, y, alinhamento) in posicoes.items():
+            if reacoes.get(borda):
+                formas.append(texto(x, y, formatar(reacoes[borda], 2), alinhamento, COR_REACAO))
+    return formas
