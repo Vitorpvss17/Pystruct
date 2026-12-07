@@ -219,6 +219,32 @@ def test_laje_bastos_l5_na_tela():
     assert "8,38" in textos_planta(tela)
 
 
+def test_laje_flecha_bastos_l5_na_tela():
+    # Bastos (2005), tabela 19, L5: g = 5,4, q = 1,5, ψ2 = 0,3 → p = 5,85 kN/m², at = 0,47 cm
+    tela = TelaLaje()
+    preencher(tela, {**LAJE, "revestimento": "2,9", "acidental": "1,5"})
+    for dropdown in tela.vinculos.values():
+        dropdown.value = laje.Vinculo.ENGASTADA.value
+    tela.calcular()
+    assert linha(tela, "Flecha: estádio").valor.startswith("I ")
+    assert linha(tela, "Flecha: carga quase permanente").valor == pytest.approx(5.85)
+    total = linha(tela, "Flecha total at")
+    assert total.valor == pytest.approx(0.47, rel=0.03) and not total.alerta
+    assert linha(tela, "Flecha máxima").valor == pytest.approx(486 / 250)
+
+    tela.agregado.value = "basalto"  # αE = 1,2: concreto mais rígido, flecha menor
+    tela.calcular()
+    assert linha(tela, "Flecha total at").valor == pytest.approx(total.valor / 1.2)
+
+
+def test_laje_flecha_acima_do_limite_na_tela():
+    tela = TelaLaje()
+    preencher(tela, {**LAJE, "horizontal": "4", "vertical": "12", "espessura": "8", "acidental": "2"})
+    tela.calcular()
+    assert linha(tela, "Flecha total at").alerta
+    assert any("aumente a espessura" in str(l.valor) for l in tela.resultado.linhas)
+
+
 def test_laje_uma_direcao_com_vao_horizontal_maior():
     # vão horizontal maior: lx é o vertical, e as bordas x do cálculo viram inferior/superior
     tela = TelaLaje()

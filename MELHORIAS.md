@@ -18,6 +18,7 @@ Legenda: ✅ concluído · 🔄 em andamento · ⬜ pendente · ❓ precisa de d
 | ✅ | Um botão "Calcular" por tela no lugar dos vários "ok!" | Aceita vírgula decimal e mostra erro amigável |
 | ✅ | Desenho da viga parametrizado (sem coordenadas repetidas) | `ui/desenho_viga.py` |
 | ✅ | Viga contínua generalizada para N vãos | `calculo/viga_continua.py` |
+| ⬜ | Renomear a pasta do projeto de `TccProjeto` para `Pystruct` | Pedido em 2026-10-25. Não dá com o Claude Code aberto (a pasta fica em uso). Depois de renomear: recriar o `.venv` (os executáveis guardam o caminho antigo) |
 | 🔄 | Remover a pasta antiga `TccProjeto/TccProjeto/` (`Tcc.py`, `build/`, `.idea/`, `venv/`) | Fora do git; código original preservado na tag `tcc-original`. Falta apagar do disco |
 | ✅ | Primeiro commit limpo no git | Sobre o histórico do GitHub (`Vitorpvss17/Pystruct`), sem force push (2026-10-21) |
 | ✅ | Usar o resultado da análise da viga no dimensionamento | Lista de momentos + botão "Dimensionar este momento" preenche Mk (2026-10-21) |
@@ -39,7 +40,7 @@ Legenda: ✅ concluído · 🔄 em andamento · ⬜ pendente · ❓ precisa de d
 | ✅ | Validar a viga contínua com casos de tabela e a equação dos três momentos | |
 | ✅ | Teste de regressão do script do AutoCAD contra o `Viga.scr` antigo | |
 | 🔄 | Validar com exemplos resolvidos da bibliografia (rampa, escada, viga) | `tests/test_bibliografia.py` usa `bibliografia/`: flexão confere com Bastos, Melges e Gelain (≤ 3%); geometria da escada confere com Melges. Escada inteira confere com o Gelain após as correções. Falta exemplo de rampa e de viga contínua com apoios simples: Bastos VS1/VS2 usa engaste elástico; UNICAMP EC802 vem de pórtico sem as cargas; Siqueira (2011) e o memorial da CEASA/SC só trazem quantitativos do Eberick (a rampa da CEASA é laje sobre o solo) |
-| ✅ | Testes para os casos de erro da interface | `tests/test_interface.py`: campos inválidos, divisões por zero, fluxo análise → dimensionamento. Mais `tests/test_app.py` para as telas Flet, incluindo a viga (análise → dimensionamento, desenhos). Total: 58 testes (2026-10-22) |
+| ✅ | Testes para os casos de erro da interface | `tests/test_interface.py`: campos inválidos, divisões por zero, fluxo análise → dimensionamento. Mais `tests/test_app.py` para as telas Flet, incluindo a viga (análise → dimensionamento, desenhos). Total: 58 testes (2026-10-22); 159 no total do projeto (2026-10-25) |
 
 ## 3. Higiene do repositório
 
@@ -81,7 +82,20 @@ Mantidos como no código original até você decidir:
 | ❓ | As,mín da rampa e da viga ainda é 0,15·d; a norma usa ρmín·bw·h | `calculo/flexao.py`. Bastos 19.7.1 (viga 19×60: 1,71 cm²) |
 | ❓ | Quando As < As,mín: a rampa diz "não permitida", a escada adota As,mín | `rampa.py` × `escada.py` |
 | ❓ | Diâmetro estimado fixo de 1 cm no `d` de rampa e escada | `DIAMETRO_ESTIMADO` |
-| ❓ | Unidade de E e I na viga (não altera esforços com seção constante) | `ui/janela_viga.py` |
+| ❓ | Unidade de E e I na viga (não altera esforços com seção constante) | `ui/janela_viga.py`. Passa a importar quando a viga tiver flecha (seção 7) |
+
+## 7. Lacunas levantadas no panorama de 2026-12-07
+
+Ordem sugerida: fechar As,mín/ρmín (seção 5 e 6) → cisalhamento → armadura dupla → flecha da viga → limpeza do tkinter e build (seção 1). As lajes avançadas (etapas 6 e 7, bordas livres, cargas de parede) podem virar "trabalhos futuros" se o prazo apertar.
+
+| Status | Item | Observações |
+|---|---|---|
+| ⬜ | Cisalhamento da viga (estribos) | Hoje a viga só é dimensionada à flexão. Falta Vsd, VRd2, Asw/s e estribo mínimo (NBR 6118, modelo I ou II). A análise ainda não devolve o diagrama de cortantes ao longo dos vãos, só as reações |
+| ⬜ | Armadura dupla (x/d > 0,45) | `flexao.py` só marca `ductil=False`; falta calcular As' ou orientar a aumentar a seção |
+| ⬜ | Flecha da viga | Reaproveitar `calculo/flecha.py` |
+| ⬜ | ρmín pela tabela 17.3 da NBR 6118 | Hoje fixo em 0,15% (vale até C30) |
+| ⬜ | Memória de cálculo para todas as estruturas | Hoje só a viga contínua exporta memória (`export/memoria.py`) |
+| ⬜ | Validação de rampa e de viga contínua com apoios simples | Sem exemplo resolvido na bibliografia atual (seção 2) |
 
 ## 6. Lajes maciças
 
@@ -97,9 +111,13 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 | ✅ | 4. Tela da laje no Flet | `app/tela_laje.py` e `app/desenho_laje.py`: vãos horizontal/vertical, vínculo de cada borda, planta em escala (engaste hachurado, borda livre tracejada) que acompanha os vãos digitados, reações escritas em cada borda e tipo da laje no centro. Testada no navegador (2026-10-22) |
 | ✅ | Espaçamento das barras da laje | Quando poucas barras bastam, a laje adota o espaçamento máximo (20 cm e 2h; 33 cm na distribuição) em vez de dizer "não permitido". Achado no teste do navegador: tipo 2B com As = 2,0 cm²/m dava φ8 c/ 25 (2026-10-22) |
 | ❓ | Rampa e escada ainda recusam a armadura quando o espaçamento passa do máximo | `armadura_principal_laje`/`armadura_secundaria_laje` com `ajustar_espacamento=True` resolveria; deixado como estava até você decidir |
-| ⬜ | 5. Flecha | Estádios I e II, inércia equivalente de Branson, flecha diferida, limite l/250 |
+| ✅ | 5. Flecha | `calculo/flecha.py` (genérico, serve depois para a viga) e `laje.py`: Mr com fct,m (metade no CA-25), Ma com a combinação rara (g + q), flecha com a quase permanente (g + ψ2·q), Branson quando Ma > Mr (III com o As das barras adotadas), αf = ξ(t) − ξ(t0), limite vão/250 (2·l no balanço). Duas direções: α de Bares (eq. 41); uma direção: figuras 17 a 19. Tela: seção "Flecha" (ψ2, idade t0, limite, agregado) e resultados com estádio e alerta. Validado com Bastos (2005) 3.18.6: L2, L1 (xII = 2,47, III = 2188, (EI)eq = 12.244.853), L4 e α/ai/at das 8 lajes da tabela 19; `tests/test_flecha.py` (2026-10-25) |
 | ⬜ | 6. Pavimento com várias lajes e compatibilização dos momentos negativos | Exige descrever a vizinhança entre as lajes |
 | ⬜ | 7. Desenho e script do AutoCAD da armação | Como já existe para a viga |
+| ❓ | Ecs da flecha pela NBR 6118:2014 (αi·αE·5600·√fck), como Bastos, *Vigas* (2024) | Bastos, *Lajes* (2005) usa a NBR 2003 (0,85·5600·√fck): no C25, 2415 × 2380 kN/cm², flecha ≈ 1,5% menor aqui |
+| ❓ | Ma da laje em duas direções é o maior momento positivo sem compatibilizar | Bastos usa o momento compatibilizado (L2: 7,43 × 5,93 kN·m). Resolver junto com a etapa 6 |
+| ❓ | Flecha da laje sem armadura de compressão (ρ' = 0) e com uma só ação variável (rara = g + q) | Caso comum de laje residencial |
+| ❓ | fct,m e Ecs só valem até C50 | Acima disso o cálculo segue e mostra aviso |
 | ❓ | ρmín fixo em 0,15% | Vale até C30; acima a NBR 6118 pede taxa maior (tabela 17.3) |
 | ❓ | Erros de impressão prováveis na fonte das tabelas | Tipo 2A µx salta de 7,56 (λ = 1,80) para 8,10 (λ = 1,85); tipo 5A µ'x = 8,81 em λ = 1,25 entre 7,72 e 8,59. Mantidos como publicados; o cálculo mostra aviso nessas faixas. Conferir com Pinheiro (EESC) ou outra edição |
 | ❓ | Bastos (2005) lê a linha de λ mais próxima; o Pystruct interpola | Ex.: L2 com λ = 1,03 → Bastos usa µx = 2,94 (linha 1,05); interpolado dá 2,84 |
@@ -120,3 +138,5 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-10-22**: Início das lajes maciças: cálculo da laje armada em uma direção (`calculo/laje.py`).
 - **2026-10-22**: Apostila *Lajes de Concreto* (Bastos, 2005) na bibliografia. Laje armada em duas direções pelas tabelas de Bares (tipos 1 a 6), reações por borda, avisos para coeficientes suspeitos da fonte; 114 testes.
 - **2026-10-22**: Tela da laje no Flet (quarta aba do app), planta com vínculos e reações, espaçamento máximo adotado nas barras da laje; 121 testes.
+- **2026-10-25**: Flecha das lajes (etapa 5): módulo `calculo/flecha.py`, seção "Flecha" na tela da laje, validação com a tabela 19 e os itens 3.18.6.1 a 3.18.6.3 de Bastos (2005); 159 testes. Renomear a pasta para `Pystruct` ficou para quando o Claude Code estiver fechado.
+- **2026-12-07**: Commit da flecha das lajes e README atualizado. Panorama geral do app: lacunas registradas na seção 7 (cisalhamento, armadura dupla, flecha da viga, ρmín, memória para todas as estruturas).

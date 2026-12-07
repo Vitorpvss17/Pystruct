@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import flet as ft
 
-from ..calculo import laje
+from ..calculo import flecha, laje
 from ..calculo.laje import SecaoArmada, Vinculo
 from ..formatacao import formatar, ler_numero
 from . import desenho_laje
-from .componentes import CampoNumero, CartaoResultado, Entrada, Linha, ler_campos, secao
+from .componentes import COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, ler_campos, secao
 from .desenho import Desenho
 
 GEOMETRIA = [
@@ -26,6 +26,12 @@ ARMADURA = [
     Entrada("bitola", "Bitola principal", "mm"),
     Entrada("bitola_sec", "Bitola de distribuição", "mm"),
 ]
+FLECHA = [
+    Entrada("psi2", "ψ2 (quase permanente)", "", "0,3"),
+    Entrada("idade_carga", "Idade ao receber a carga", "meses", "1"),
+    Entrada("limite_flecha", "Flecha máxima: vão /", "", "250"),
+]
+NOMES_AGREGADO = {"basalto": "Basalto", "granito": "Granito", "calcário": "Calcário", "arenito": "Arenito"}
 NOMES_VINCULO = {Vinculo.APOIADA: "Apoiada", Vinculo.ENGASTADA: "Engastada", Vinculo.LIVRE: "Livre"}
 COLUNAS_BORDA = {"xs": 6, "sm": 3}
 
@@ -64,6 +70,12 @@ class TelaLaje:
             campo = self.campos[nome]
             campo.on_change = lambda _, c=campo: (c._limpar_erro(), self._entrada_alterada())
         self.planta = Desenho(230, self._desenhar_planta)
+        self.agregado = ft.Dropdown(
+            label="Agregado graúdo",
+            value="granito",
+            options=[ft.DropdownOption(key=k, text=nome) for k, nome in NOMES_AGREGADO.items()],
+            col=COLUNAS_CAMPO,
+        )
 
         formulario = ft.Column(
             [
@@ -72,6 +84,7 @@ class TelaLaje:
                 self.planta,
                 secao("Materiais e cargas", self._criar_campos(MATERIAIS)),
                 secao("Armadura", self._criar_campos(ARMADURA)),
+                secao("Flecha", [*self._criar_campos(FLECHA), self.agregado]),
                 ft.FilledButton("Calcular", icon=ft.Icons.CALCULATE, on_click=self.calcular),
             ],
             spacing=20,
@@ -132,7 +145,7 @@ class TelaLaje:
         bordas = self.bordas()
         horizontal, vertical = valores.pop("horizontal"), valores.pop("vertical")
         dados = laje.DadosLaje(
-            lx=horizontal, ly=vertical, **valores,
+            lx=horizontal, ly=vertical, **valores, alfa_agregado=flecha.AGREGADOS[self.agregado.value],
             x1=bordas["esquerda"], x2=bordas["direita"], y1=bordas["inferior"], y2=bordas["superior"],
         )
         try:
@@ -179,7 +192,24 @@ class TelaLaje:
                                 alerta=not res.distribuicao.permitido))
         for chave in ("x1", "x2", "y1", "y2"):
             linhas.append(Linha(f"Reação na borda {nomes[chave]}", res.reacoes[chave], "kN/m", casas=2))
+        if res.flecha is not None:
+            linhas += self._linhas_flecha(res.flecha)
         linhas += [Linha("Atenção", aviso, alerta=True) for aviso in res.avisos]
+        return linhas
+
+    @staticmethod
+    def _linhas_flecha(f: laje.ResultadoFlecha) -> list[Linha]:
+        estadio = "II (fissurada)" if f.fissurada else "I (não fissurada)"
+        linhas = [
+            Linha("Flecha: Ma (rara) / Mr", f"{formatar(f.ma, 2)} / {formatar(f.mr, 2)} kN·m/m"),
+            Linha("Flecha: estádio", estadio),
+            Linha("Flecha: carga quase permanente", f.p_quase_permanente, "kN/m²", casas=2),
+            Linha("Flecha imediata ai", f.imediata, "cm", casas=2),
+            Linha("Flecha total at", f.total, "cm", casas=2, alerta=not f.atende),
+            Linha("Flecha máxima", f.limite, "cm", casas=2),
+        ]
+        if not f.atende:
+            linhas.append(Linha("Atenção", "Flecha acima do limite: aumente a espessura", alerta=True))
         return linhas
 
     @staticmethod

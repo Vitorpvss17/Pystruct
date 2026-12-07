@@ -9,18 +9,23 @@ Convenção: lx é o menor vão e ly o maior (vãos efetivos, em m). As bordas
 - λ ≤ 2: laje armada em duas direções, pelas tabelas de Bares (tipos 1 a 6,
   item 3.8.2), com interpolação linear em λ. Bordas livres em laje armada em
   duas direções (tipos 7 a 10) ainda não são aceitas.
+
+Flecha (item 3.10): momento de fissuração e Ma com a combinação rara (g + q),
+flecha com a quase permanente (g + ψ2·q), rigidez de Branson quando Ma > Mr,
+flecha diferida pelo fator αf e limite l/250 (2·l no balanço).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
 
-from . import armadura, flexao, materiais
+from . import armadura, flecha, flexao, materiais
 from .tabelas_bares import COEFICIENTES, LAMBDAS
 
 LIMITE_UMA_DIRECAO = 2.0  # λ acima do qual a laje é armada em uma direção
 FAIXA = 100.0  # cm
 FATOR_AS_MIN_POSITIVA_DUAS_DIRECOES = 0.67  # NBR 6118, tabela 19.1
+FCK_MAX_FLECHA = 50  # MPa; acima disso fct,m e Eci têm outras expressões
 
 
 class Vinculo(Enum):
@@ -37,6 +42,11 @@ TIPOS_BARES = {
     (2, 0): "4B", (1, 2): "5A", (2, 1): "5B", (2, 2): "6",
 }
 
+# flecha imediata da faixa de 1 m: ai = k·p·l⁴/EI (BASTOS, 2005, figuras 17 a 19)
+COEFICIENTES_FLECHA_FAIXA = {
+    (A, A): 5 / 384, (A, E): 1 / 185, (E, A): 1 / 185, (E, E): 1 / 384, (E, L): 1 / 8, (L, E): 1 / 8,
+}
+
 
 @dataclass
 class DadosLaje:
@@ -50,6 +60,10 @@ class DadosLaje:
     acidental: float   # kN/m²
     bitola: float      # mm
     bitola_sec: float  # mm
+    psi2: float = 0.3  # fator da combinação quase permanente (0,3 residencial; 0,4 comercial)
+    idade_carga: float = 1.0  # t0: idade (meses) em que a carga de longa duração começa a atuar
+    alfa_agregado: float = 1.0  # αE do módulo de elasticidade (1,0 para granito)
+    limite_flecha: float = 250  # flecha total máxima = vão/limite_flecha
     x1: Vinculo = A
     x2: Vinculo = A
     y1: Vinculo = A
@@ -112,6 +126,33 @@ class SecaoArmada:
 
 
 @dataclass
+class ResultadoFlecha:
+    p_rara: float  # kN/m², para Ma
+    p_quase_permanente: float  # kN/m², para a flecha
+    ecs: float  # kN/cm²
+    mr: float  # momento de fissuração (kN·m/m)
+    ma: float  # momento na seção crítica com a combinação rara (kN·m/m, em módulo)
+    rigidez: float  # EI por metro de largura (kN·cm²)
+    alfa: float | None  # α das tabelas de Bares; None na laje armada em uma direção
+    imediata: float  # cm
+    fator_diferida: float  # αf
+    vao: float  # vão usado no limite (cm); o dobro do comprimento no balanço
+    limite: float  # cm
+
+    @property
+    def fissurada(self) -> bool:
+        return self.ma > self.mr
+
+    @property
+    def total(self) -> float:
+        return self.imediata * (1 + self.fator_diferida)
+
+    @property
+    def atende(self) -> bool:
+        return self.total <= self.limite
+
+
+@dataclass
 class ResultadoLaje:
     lx: float
     ly: float
@@ -135,6 +176,7 @@ class ResultadoLaje:
     negativo_x: SecaoArmada | None
     negativo_y: SecaoArmada | None
     distribuicao: armadura.ArmaduraLaje | None = None  # só na laje armada em uma direção
+    flecha: ResultadoFlecha | None = None
     avisos: list[str] = field(default_factory=list)
 
     @property
@@ -151,6 +193,43 @@ def _armar(mk: float, dados: DadosLaje, d: float, as_min: float) -> SecaoArmada 
     return SecaoArmada(
         mk, md, as_min, res,
         armadura.armadura_principal_laje(res.as_adotada, dados.bitola, dados.espessura, ajustar_espacamento=True),
+    )
+
+
+def _flecha(
+    dados: DadosLaje, d: float, lx: float, p: float, ma: float, secao: SecaoArmada | None,
+    k: float, alfa: float | None = None, balanco: bool = False,
+) -> ResultadoFlecha:
+    """Flecha da laje; `ma` é o momento crítico com a carga p (kN·m/m) e `secao` a sua armadura.
+
+    k é o coeficiente da flecha imediata da faixa (ai = k·p·l⁴/EI, com p por metro
+    de largura); nas lajes armadas em duas direções k = α/1200 (BASTOS, 2005, eq. 41).
+    """
+    # com uma só ação variável a combinação rara é g + q, a própria carga p dos momentos
+    p_rara, p_qp = p, p - (1 - dados.psi2) * dados.acidental
+    ecs = flecha.modulo_secante(dados.fck, dados.alfa_agregado)
+    ic = flecha.inercia_bruta(FAIXA, dados.espessura)
+    mr = flecha.momento_fissuracao(dados.fck, FAIXA, dados.espessura, dados.ca == flecha.CA_BARRAS_LISAS)
+    ma = abs(ma) * 100  # kN·cm
+    iii = ic
+    if ma > mr and secao is not None:
+        as_ = secao.armadura.n_barras * armadura.area_barra(dados.bitola)
+        iii = flecha.inercia_estadio_ii(as_, d, FAIXA, flecha.ES / ecs)
+    rigidez = flecha.rigidez_equivalente(ecs, ic, iii, mr, ma)
+    l_cm = lx * 100
+    vao = 2 * l_cm if balanco else l_cm
+    return ResultadoFlecha(
+        p_rara=p_rara,
+        p_quase_permanente=p_qp,
+        ecs=ecs,
+        mr=mr / 100,
+        ma=ma / 100,
+        rigidez=rigidez,
+        alfa=alfa,
+        imediata=k * p_qp / 100 * l_cm ** 4 / rigidez,  # p em kN/cm na faixa de 1 m
+        fator_diferida=flecha.fator_flecha_diferida(dados.idade_carga),
+        vao=vao,
+        limite=vao / dados.limite_flecha,
     )
 
 
@@ -172,8 +251,15 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
     d = dados.espessura - dados.c - dados.bitola / 10 / 2
     if d <= 0:
         raise ValueError("A altura útil d deve ser positiva; confira espessura e cobrimento")
+    if not 0 <= dados.psi2 <= 1:
+        raise ValueError("ψ2 deve estar entre 0 e 1")
+    if dados.limite_flecha <= 0:
+        raise ValueError("O limite da flecha (vão/limite) deve ser maior que zero")
     as_min = flexao.area_aco_minima_secao(FAIXA, dados.espessura)
     comum = dict(lx=lx, ly=ly, x1=x1, x2=x2, y1=y1, y2=y2, lambda_=lambda_, peso_proprio=pp, p=p, d=d)
+    avisos = []
+    if dados.fck > FCK_MAX_FLECHA:
+        avisos.append("A flecha usa as expressões de fct,m e Ecs para fck ≤ 50 MPa")
 
     if lambda_ > LIMITE_UMA_DIRECAO:
         esf = esforcos_faixa(p, lx, x1, x2)
@@ -184,6 +270,10 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
                 positivo.flexao.as_adotada, as_min, dados.bitola_sec, ajustar_espacamento=True
             )
         mx_neg = min(esf.negativo_1, esf.negativo_2)
+        negativo = _armar(mx_neg, dados, d, as_min)
+        balanco = esf.positivo == 0
+        ma, secao = (mx_neg, negativo) if balanco else (esf.positivo, positivo)
+        flecha_ = _flecha(dados, d, lx, p, ma, secao, COEFICIENTES_FLECHA_FAIXA[x1, x2], balanco=balanco)
         return ResultadoLaje(
             **comum,
             tipo="uma direção",
@@ -192,9 +282,11 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
             reacoes={"x1": esf.reacao_1, "x2": esf.reacao_2, "y1": 0.0, "y2": 0.0},
             positivo_x=positivo,
             positivo_y=None,
-            negativo_x=_armar(mx_neg, dados, d, as_min),
+            negativo_x=negativo,
             negativo_y=None,
             distribuicao=distribuicao,
+            flecha=flecha_,
+            avisos=avisos,
         )
 
     tipo = tipo_bares(x1, x2, y1, y2)
@@ -210,7 +302,10 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
     mx, my = momento("mx"), momento("my")
     mx_neg, my_neg = -momento("mx_neg"), -momento("my_neg")
     as_min_pos = FATOR_AS_MIN_POSITIVA_DUAS_DIRECOES * as_min
-    avisos = []
+    positivo_x, positivo_y = _armar(mx, dados, d, as_min_pos), _armar(my, dados, d, as_min_pos)
+    alfa = coeficiente(tipo, "alfa", lambda_)
+    # seção crítica: o maior momento positivo (sem a compatibilização com as lajes vizinhas)
+    ma, secao = (mx, positivo_x) if mx >= my else (my, positivo_y)
     if tipo == "2A" and 1.75 <= lambda_ <= 1.85:
         avisos.append("µx do tipo 2A entre λ = 1,75 e 1,85 parece ter erro de impressão na fonte")
     if tipo == "5A" and 1.20 < lambda_ < 1.30:
@@ -220,9 +315,10 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
         tipo=tipo,
         mx=mx, my=my, mx_neg=mx_neg, my_neg=my_neg,
         reacoes={"x1": reacao(x1, "vx"), "x2": reacao(x2, "vx"), "y1": reacao(y1, "vy"), "y2": reacao(y2, "vy")},
-        positivo_x=_armar(mx, dados, d, as_min_pos),
-        positivo_y=_armar(my, dados, d, as_min_pos),
+        positivo_x=positivo_x,
+        positivo_y=positivo_y,
         negativo_x=_armar(mx_neg, dados, d, as_min),
         negativo_y=_armar(my_neg, dados, d, as_min),
+        flecha=_flecha(dados, d, lx, p, ma, secao, alfa / 1200, alfa=alfa),
         avisos=avisos,
     )
