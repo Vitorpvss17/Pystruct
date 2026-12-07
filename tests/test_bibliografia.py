@@ -81,3 +81,34 @@ def test_viga_armadura_minima_bastos():
     assert flexao.area_aco_minima_secao(19, 60, 30) == pytest.approx(1.71)
     # 21.6.1 (p. 139): viga 25 × 65, C45, ρmín = 0,194%: As,mín = 3,15 cm²
     assert flexao.area_aco_minima_secao(25, 65, 45) == pytest.approx(3.15, abs=0.01)
+
+
+# Armadura dupla: Bastos, Flexão Normal Simples - Vigas (UNESP), item 8.3, e Carvalho e Figueiredo.
+# (fonte, Md kN·m, fck, d, d', bw, M1d kN·m, A's cm², As cm², tolerância)
+CASOS_ARMADURA_DUPLA = [
+    # resolvido com as equações teóricas: deve bater na casa decimal
+    ("8.3, 1º exemplo (p. 38): C25, 20×50, equações teóricas", 219.80, 25, 45, 3, 20, 181.47, 2.10, 13.41, 0.005),
+    # resolvido com Kc,lim = 1,9 tabelado (o exato é 1,86): M1d fica 2% menor que o exato e, como
+    # A's sai só de M2d = Md − M1d, A's fica ~10% maior; As total (As1 + As2) bate em 1%
+    ("8.3, 2º exemplo (p. 41): C30, 14×60, coeficientes K", 259.00, 30, 54, 4, 14, 214.86, None, 13.17, 0.025),
+    ("8.3, 2º exemplo (p. 42): recalculado com d = 52,9", 259.00, 30, 52.9, 4, 14, None, None, 13.39, 0.01),
+    # segunda fonte, independente: Carvalho e Figueiredo Filho, Cálculo e detalhamento (4. ed.),
+    # 3.7.6, exemplo 7 (p. 146-147): Mk = 45 kN·m, 12 × (d = 29), C20, d' = 3,6 cm
+    ("Carvalho e Figueiredo, 3.7.6, exemplo 7 (p. 147): C20, bw = 12", 63.0, 20, 29, 3.6, 12, 36.19, 2.43, 5.93, 0.005),
+]
+
+
+@pytest.mark.parametrize(
+    "md, fck, d, d_linha, bw, m1d, as_comp, as_tracao, tol",
+    [caso[1:] for caso in CASOS_ARMADURA_DUPLA],
+    ids=[caso[0] for caso in CASOS_ARMADURA_DUPLA],
+)
+def test_armadura_dupla_bastos(md, fck, d, d_linha, bw, m1d, as_comp, as_tracao, tol):
+    res = flexao.dimensionar(md, fck, 50, d, bw, as_min=0, d_linha=d_linha)
+    assert res.armadura_dupla and res.x_d == pytest.approx(0.45)
+    assert res.tensao_comp == pytest.approx(50 / 1.15)  # d'/d ≈ 0,07: A's escoa (tabela A-5: 435 MPa)
+    if m1d is not None:
+        assert res.momento_limite == pytest.approx(m1d, rel=tol)
+    if as_comp is not None:
+        assert res.as_comp == pytest.approx(as_comp, rel=max(tol, 0.01))
+    assert res.as_calc == pytest.approx(as_tracao, rel=max(tol, 0.01))
