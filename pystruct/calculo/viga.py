@@ -30,8 +30,9 @@ class ResultadoSecaoViga:
 def dimensionar(dados: DadosSecaoViga) -> ResultadoSecaoViga:
     md = materiais.GAMA_F * abs(dados.mk)
     d = dados.altura - dados.c - dados.fit - dados.fil / 2
-    res_flexao = flexao.dimensionar(md, dados.fck, dados.ca, d, dados.base)
+    as_min = flexao.area_aco_minima_secao(dados.base, dados.altura, dados.fck)
+    res_flexao = flexao.dimensionar(md, dados.fck, dados.ca, d, dados.base, as_min)
     distribuicao = armadura.distribuir_barras_viga(
-        res_flexao.as_calc, dados.bitola, dados.base, dados.c, dados.fit
+        res_flexao.as_adotada, dados.bitola, dados.base, dados.c, dados.fit
     )
     return ResultadoSecaoViga(md=md, d=d, flexao=res_flexao, distribuicao=distribuicao)

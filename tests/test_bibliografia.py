@@ -26,7 +26,7 @@ CASOS_FLEXAO = [
     ids=[caso[0] for caso in CASOS_FLEXAO],
 )
 def test_flexao_exemplos_resolvidos(md, fck, d, bw, x_d, as_esperado):
-    res = flexao.dimensionar(md, fck, 50, d, bw)
+    res = flexao.dimensionar(md, fck, 50, d, bw, as_min=0)
     assert res.as_calc == pytest.approx(as_esperado, rel=0.03)
     if x_d is not None:
         assert res.x_d == pytest.approx(x_d, abs=0.01)
@@ -34,7 +34,7 @@ def test_flexao_exemplos_resolvidos(md, fck, d, bw, x_d, as_esperado):
 
 def test_flexao_gelain_linha_neutra():
     # Gelain (2016), quadro 7: x = 2,05 cm (fórmula fechada, sem tabela)
-    res = flexao.dimensionar(46.86, 30, 50, 16.5, 100)
+    res = flexao.dimensionar(46.86, 30, 50, 16.5, 100, as_min=0)
     assert res.x == pytest.approx(2.05, abs=0.01)
 
 
@@ -74,3 +74,10 @@ def test_escada_armadura_minima_gelain():
     # Gelain (2016), quadro 7 (p. 79): As,mín = 0,15% · 100 · 19 = 2,85 cm²/m
     res = escada.dimensionar(dados_escada_gelain())
     assert res.flexao.as_min == pytest.approx(2.85)
+
+
+def test_viga_armadura_minima_bastos():
+    # Bastos, Vigas, 19.7.1 (p. 82): VS1 19 × 60, C30: As,mín = 0,15% · 19 · 60 = 1,71 cm²
+    assert flexao.area_aco_minima_secao(19, 60, 30) == pytest.approx(1.71)
+    # 21.6.1 (p. 139): viga 25 × 65, C45, ρmín = 0,194%: As,mín = 3,15 cm²
+    assert flexao.area_aco_minima_secao(25, 65, 45) == pytest.approx(3.15, abs=0.01)

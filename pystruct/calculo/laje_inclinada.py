@@ -47,14 +47,19 @@ class SecaoLaje:
 
 def dimensionar_secao(
     md: float, altura: float, c: float, fck: float, ca: float,
-    espessura: float, bitola: float, bitola_sec: float, as_min: float | None = None,
+    espessura: float, bitola: float, bitola_sec: float,
 ) -> SecaoLaje:
-    """Dimensiona a faixa de 1 m. `altura` é a altura usada no cálculo de d (cm)."""
+    """Dimensiona a faixa de 1 m. `altura` é a altura usada no cálculo de d (cm).
+
+    As,mín = ρmín·100·h, com h a espessura da laje (NBR 6118, tabela 17.3).
+    """
     d = altura - c - DIAMETRO_ESTIMADO / 2
+    as_min = flexao.area_aco_minima_secao(FAIXA, espessura, fck)
     res_flexao = flexao.dimensionar(md, fck, ca, d, FAIXA, as_min)
     return SecaoLaje(
         d=d,
         flexao=res_flexao,
-        principal=armadura.armadura_principal_laje(res_flexao.as_calc, bitola, espessura),
-        secundaria=armadura.armadura_secundaria_laje(res_flexao.as_calc, res_flexao.as_min, bitola_sec),
+        # as barras saem do As adotado, que já respeita As,mín
+        principal=armadura.armadura_principal_laje(res_flexao.as_adotada, bitola, espessura),
+        secundaria=armadura.armadura_secundaria_laje(res_flexao.as_adotada, res_flexao.as_min, bitola_sec),
     )

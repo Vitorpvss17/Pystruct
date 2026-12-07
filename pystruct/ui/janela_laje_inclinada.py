@@ -82,7 +82,7 @@ class JanelaLajeInclinada(JanelaEstrutura):
         """Preenche as saídas criadas em `criar_saidas_geometria`."""
 
     def mostrar_area_aco(self, res: SecaoLaje) -> None:
-        self.s_as.mostrar(res.flexao.as_calc)
+        self.s_as.mostrar(res.flexao.as_adotada)
 
     # cálculo
 

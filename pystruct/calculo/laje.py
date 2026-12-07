@@ -255,7 +255,7 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
         raise ValueError("ψ2 deve estar entre 0 e 1")
     if dados.limite_flecha <= 0:
         raise ValueError("O limite da flecha (vão/limite) deve ser maior que zero")
-    as_min = flexao.area_aco_minima_secao(FAIXA, dados.espessura)
+    as_min = flexao.area_aco_minima_secao(FAIXA, dados.espessura, dados.fck)
     comum = dict(lx=lx, ly=ly, x1=x1, x2=x2, y1=y1, y2=y2, lambda_=lambda_, peso_proprio=pp, p=p, d=d)
     avisos = []
     if dados.fck > FCK_MAX_FLECHA:

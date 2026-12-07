@@ -383,6 +383,7 @@ class PaginaDimensionamento:
             Linha("x/d", f"{formatar(fl.x_d)} - " + ("permitida" if fl.ductil else "não permitida"), alerta=not fl.ductil),
             Linha("Área de aço calculada", fl.as_calc, "cm²"),
             Linha("Área de aço mínima", fl.as_min, "cm²"),
+            Linha("Área de aço adotada", fl.as_adotada, "cm²"),
             Linha("Número de barras", f"{dist.n_barras} φ {formatar(dados.bitola, 1)} mm"),
             Linha("ah - espaçamento horizontal", dist.ah, "cm", casas=2),
             Linha("av - espaçamento vertical", dist.av, "cm", casas=2),

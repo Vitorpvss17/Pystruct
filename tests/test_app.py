@@ -34,6 +34,14 @@ def test_rampa_mostra_o_mesmo_md_do_back_end():
     assert linha(tela, "Md").texto() == f"{esperado.md:.3f} kN·m/m".replace(".", ",")
 
 
+def test_rampa_mostra_quando_as_min_governa():
+    tela = TelaRampa()
+    preencher(tela, {**RAMPA, "v": "0,1", "h": "0,5", "espessura": "60"})
+    tela.calcular()
+    assert linha(tela, "Área de aço").valor == f"{formatar(0.0015 * 100 * 60)} cm²/m (As,mín)"
+    assert not linha(tela, "Armadura principal").alerta
+
+
 def test_escada_usa_o_switch_de_acesso():
     tela = TelaEscada()
     preencher(tela, ESCADA)
@@ -183,6 +191,7 @@ def test_viga_dimensionamento_igual_ao_back_end():
                                                     fit=0.5, ca=50, bitola=16))
     assert linha(dim, "Md").valor == pytest.approx(esperado.md)
     assert linha(dim, "Área de aço calculada").valor == pytest.approx(esperado.flexao.as_calc)
+    assert linha(dim, "Área de aço adotada").valor == pytest.approx(esperado.flexao.as_adotada)
     assert linha(dim, "Número de barras").valor.startswith(str(esperado.distribuicao.n_barras))
 
 

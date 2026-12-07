@@ -76,8 +76,11 @@ class TelaLajeInclinada:
     def linhas_geometria(self, res: SecaoLaje) -> list[Linha]:
         return []
 
-    def linha_area_aco(self, res: SecaoLaje) -> Linha:
-        return Linha("Área de aço", res.flexao.as_calc, "cm²/m")
+    @staticmethod
+    def linha_area_aco(res: SecaoLaje) -> Linha:
+        fl = res.flexao
+        governa = " (As,mín)" if fl.as_min > fl.as_calc else ""
+        return Linha("Área de aço", f"{formatar(fl.as_adotada)} cm²/m{governa}")
 
     # cálculo
 
@@ -119,11 +122,6 @@ class TelaRampa(TelaLajeInclinada):
     def linhas_geometria(self, res: rampa.ResultadoRampa) -> list[Linha]:
         return [Linha("Espessura na vertical", res.altura_vertical, "cm")]
 
-    def linha_area_aco(self, res: rampa.ResultadoRampa) -> Linha:
-        if res.armadura_permitida:
-            return super().linha_area_aco(res)
-        return Linha("Área de aço", "Não permitida (As < As,mín)", alerta=True)
-
 
 class TelaEscada(TelaLajeInclinada):
     titulo = "Escada"
@@ -148,6 +146,3 @@ class TelaEscada(TelaLajeInclinada):
             Linha("h1 - espessura na vertical", res.h1, "cm"),
             Linha("hm - espessura média", res.hm, "cm"),
         ]
-
-    def linha_area_aco(self, res: escada.ResultadoEscada) -> Linha:
-        return Linha("Área de aço", res.flexao.as_adotada, "cm²/m")

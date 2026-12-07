@@ -66,3 +66,25 @@ def test_escada_sobrecarga_de_acesso():
     sem = escada.dimensionar(dados_escada(com_acesso=False))
     assert com.carga - sem.carga == pytest.approx(0.5 * 1.4)
     assert com.md == pytest.approx(com.carga * 9 / 8)
+
+
+def test_rampa_adota_as_min_e_as_barras_respeitam():
+    # laje grossa e vão curto: As calculado < As,mín, que passa a governar
+    res = rampa.dimensionar(dados_rampa(v=0.1, h=0.5, espessura=60))
+    assert res.flexao.as_calc < res.flexao.as_min == pytest.approx(0.0015 * 100 * 60)
+    assert res.flexao.as_adotada == res.flexao.as_min
+    assert res.principal.n_barras * math.pi * 1.0 ** 2 / 4 >= res.flexao.as_min
+    assert res.secundaria.n_barras * math.pi * 0.63 ** 2 / 4 >= 0.2 * res.flexao.as_min
+
+
+def test_escada_barras_respeitam_as_min():
+    res = escada.dimensionar(dados_escada(h=1.0))
+    assert res.flexao.as_calc < res.flexao.as_min
+    assert res.principal.n_barras * math.pi * 1.0 ** 2 / 4 >= res.flexao.as_min
+
+
+def test_as_min_acompanha_o_fck():
+    c25 = escada.dimensionar(dados_escada(fck=25))
+    c40 = escada.dimensionar(dados_escada(fck=40))
+    assert c40.flexao.as_min == pytest.approx(0.00179 * 100 * 10)
+    assert c40.flexao.as_min > c25.flexao.as_min

@@ -24,10 +24,27 @@ def test_linha_neutra_sem_solucao():
 
 
 def test_dimensionar():
-    res = flexao.dimensionar(md=30, fck=25, ca=50, d=45, bw=20)
+    res = flexao.dimensionar(md=30, fck=25, ca=50, d=45, bw=20, as_min=1.5)
     assert res.ductil == (res.x / 45 < 0.45)
     assert res.as_calc == pytest.approx(30 * 100 / (res.fyd * (45 - 0.4 * res.x)))
-    assert res.as_min == pytest.approx(0.15 * 45)
+    assert res.as_min == 1.5
+    assert res.as_adotada == pytest.approx(max(res.as_calc, 1.5))
+
+
+@pytest.mark.parametrize("fck, taxa", [(15, 0.150), (20, 0.150), (30, 0.150), (35, 0.164), (50, 0.208),
+                                       (37.5, (0.164 + 0.179) / 2), (90, 0.256)])
+def test_taxa_armadura_minima_tabela_17_3(fck, taxa):
+    assert flexao.taxa_armadura_minima(fck) == pytest.approx(taxa / 100)
+
+
+def test_taxa_armadura_minima_acima_de_c90():
+    with pytest.raises(ValueError):
+        flexao.taxa_armadura_minima(95)
+
+
+def test_armadura_minima_secao():
+    assert flexao.area_aco_minima_secao(20, 50, 25) == pytest.approx(0.0015 * 20 * 50)
+    assert flexao.area_aco_minima_secao(20, 50, 40) == pytest.approx(0.00179 * 20 * 50)
 
 
 def test_area_barra():

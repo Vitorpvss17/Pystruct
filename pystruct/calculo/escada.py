@@ -4,8 +4,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from . import flexao, materiais
-from .laje_inclinada import FAIXA, SecaoLaje, dimensionar_secao, espessura_vertical, inclinacao, momento_biapoiado, peso_proprio
+from . import materiais
+from .laje_inclinada import SecaoLaje, dimensionar_secao, espessura_vertical, inclinacao, momento_biapoiado, peso_proprio
 
 SOBRECARGA_COM_ACESSO = 3.0  # kN/m²
 SOBRECARGA_SEM_ACESSO = 2.5  # kN/m²
@@ -51,7 +51,6 @@ def dimensionar(dados: DadosEscada) -> ResultadoEscada:
 
     secao = dimensionar_secao(
         md, dados.espessura, dados.c, dados.fck, dados.ca, dados.espessura, dados.bitola, dados.bitola_sec,
-        as_min=flexao.area_aco_minima_secao(FAIXA, dados.espessura),
     )
     return ResultadoEscada(
         **vars(secao),

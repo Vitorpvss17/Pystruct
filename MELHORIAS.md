@@ -77,10 +77,10 @@ Mantidos como no código original até você decidir:
 | ❓ | Parcela extra no Md da rampa: `100·1,4·(H/2)²/H` (= 35·H kN·m/m) | `calculo/rampa.py` |
 | ✅ | Peso próprio da escada passou a usar `hm` | `calculo/escada.py`, como em Gelain (2016, eq. 5) e Melges (item 7.3) (2026-10-22) |
 | ✅ | `d` da escada passou a sair de `h` (d = h − c − φ/2), sem os degraus | `calculo/escada.py`, como em Gelain (eq. 21) e Melges (tab. 4: h = 10, d = 9) (2026-10-22) |
-| ❓ | Número de barras usa o As calculado mesmo quando As,mín governa | `rampa.py`, `escada.py`, `viga.py` |
-| ✅ | As,mín da escada = 0,15%·100·h (NBR 6118) | `flexao.area_aco_minima_secao`; Gelain eq. 25 (2026-10-22). ρmín fixo em 0,15% vale até C30; acima disso a norma pede taxa maior |
-| ❓ | As,mín da rampa e da viga ainda é 0,15·d; a norma usa ρmín·bw·h | `calculo/flexao.py`. Bastos 19.7.1 (viga 19×60: 1,71 cm²) |
-| ❓ | Quando As < As,mín: a rampa diz "não permitida", a escada adota As,mín | `rampa.py` × `escada.py` |
+| ✅ | Número de barras sai do As adotado = máx(As calculado, As,mín) | Rampa, escada (`laje_inclinada.dimensionar_secao`, principal e secundária) e viga (`distribuir_barras_viga`), como já era na laje. A tela da viga mostra a área adotada (2026-12-07) |
+| ✅ | As,mín da escada = 0,15%·100·h (NBR 6118) | `flexao.area_aco_minima_secao`; Gelain eq. 25 (2026-10-22). ρmín passou a seguir a tabela 17.3 (2026-12-07) |
+| ✅ | As,mín padronizado em ρmín·bw·h em todas as estruturas | Decidido em 2026-12-07. Rampa (h = espessura da laje, não a vertical), escada, laje e viga usam `flexao.area_aco_minima_secao(bw, h, fck)`; `flexao.dimensionar` exige `as_min` e o antigo 0,15·d saiu. Validado com Bastos, *Vigas*, 19.7.1 (19×60, C30: 1,71 cm²) e 21.6.1 (25×65, C45: 3,15 cm²) |
+| ✅ | Quando As < As,mín, rampa e escada adotam As,mín | Saiu `ResultadoRampa.armadura_permitida`; a tela mostra a área adotada com "(As,mín)" quando a mínima governa (2026-12-07) |
 | ❓ | Diâmetro estimado fixo de 1 cm no `d` de rampa e escada | `DIAMETRO_ESTIMADO` |
 | ❓ | Unidade de E e I na viga (não altera esforços com seção constante) | `ui/janela_viga.py`. Passa a importar quando a viga tiver flecha (seção 7) |
 
@@ -96,7 +96,7 @@ Ordem sugerida: fechar As,mín/ρmín (seção 5 e 6) → cisalhamento → armad
 | ⬜ | Diagrama de cortantes na aba Análise | Hoje só a tabela mostra V à esquerda/direita de cada apoio |
 | ⬜ | Armadura dupla (x/d > 0,45) | `flexao.py` só marca `ductil=False`; falta calcular As' ou orientar a aumentar a seção |
 | ⬜ | Flecha da viga | Reaproveitar `calculo/flecha.py` |
-| ⬜ | ρmín pela tabela 17.3 da NBR 6118 | Hoje fixo em 0,15% (vale até C30) |
+| ✅ | ρmín pela tabela 17.3 da NBR 6118 | `flexao.TAXAS_MINIMAS` (C20 a C90, copiada da tabela A-2 de Bastos, *Vigas*), interpolada entre classes; 0,15% abaixo de C20; erro acima de C90. A tabela pressupõe CA-50 e d/h = 0,8 (2026-12-07) |
 | ⬜ | Memória de cálculo para todas as estruturas | Hoje só a viga contínua exporta memória (`export/memoria.py`) |
 | ⬜ | Validação de rampa e de viga contínua com apoios simples | Sem exemplo resolvido na bibliografia atual (seção 2) |
 
@@ -121,10 +121,10 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 | ❓ | Ma da laje em duas direções é o maior momento positivo sem compatibilizar | Bastos usa o momento compatibilizado (L2: 7,43 × 5,93 kN·m). Resolver junto com a etapa 6 |
 | ❓ | Flecha da laje sem armadura de compressão (ρ' = 0) e com uma só ação variável (rara = g + q) | Caso comum de laje residencial |
 | ❓ | fct,m e Ecs só valem até C50 | Acima disso o cálculo segue e mostra aviso |
-| ❓ | ρmín fixo em 0,15% | Vale até C30; acima a NBR 6118 pede taxa maior (tabela 17.3) |
+| ✅ | ρmín fixo em 0,15% | Resolvido: tabela 17.3 conforme o fck (seção 7, 2026-12-07) |
 | ❓ | Erros de impressão prováveis na fonte das tabelas | Tipo 2A µx salta de 7,56 (λ = 1,80) para 8,10 (λ = 1,85); tipo 5A µ'x = 8,81 em λ = 1,25 entre 7,72 e 8,59. Mantidos como publicados; o cálculo mostra aviso nessas faixas. Conferir com Pinheiro (EESC) ou outra edição |
 | ❓ | Bastos (2005) lê a linha de λ mais próxima; o Pystruct interpola | Ex.: L2 com λ = 1,03 → Bastos usa µx = 2,94 (linha 1,05); interpolado dá 2,84 |
-| ❓ | As,mín: Bastos (2005) usa 0,15·d; o Pystruct usa 0,15%·b·h (NBR 6118, como na escada) | Mesmo critério de Bastos, *Vigas* (2024) e Gelain |
+| ✅ | As,mín: Bastos (2005) usa 0,15·d; o Pystruct usa ρmín·b·h (NBR 6118) | Mesmo critério de Bastos, *Vigas* (2024) e Gelain; padronizado em 2026-12-07 |
 | ❓ | Mesmo d nas duas direções e nos negativos | Bastos usa d = h − 2,5 (positivos) e d = h − 2,0 (negativos, cobrimento 1,5 cm); a 2ª camada positiva teria d menor |
 | ❓ | Laje em uma direção: reação nula nas bordas y | Bastos (item 3.9, fig. 24) sugere, a favor da segurança, a carga do triângulo adjacente |
 
@@ -144,3 +144,4 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-10-25**: Flecha das lajes (etapa 5): módulo `calculo/flecha.py`, seção "Flecha" na tela da laje, validação com a tabela 19 e os itens 3.18.6.1 a 3.18.6.3 de Bastos (2005); 159 testes. Renomear a pasta para `Pystruct` ficou para quando o Claude Code estiver fechado.
 - **2026-12-07**: Commit da flecha das lajes e README atualizado. Panorama geral do app: lacunas registradas na seção 7 (cisalhamento, armadura dupla, flecha da viga, ρmín, memória para todas as estruturas).
 - **2026-12-07**: Cisalhamento da viga (Modelo I) no cálculo, na análise (cortantes nos apoios) e na tela, validado com três vigas de Bastos (2024); 180 testes.
+- **2026-12-07**: Armadura mínima padronizada em ρmín·bw·h, com ρmín da tabela 17.3 da NBR 6118 conforme o fck, em rampa, escada, laje e viga. Barras de rampa, escada e viga pelo As adotado e rampa adotando As,mín em vez de recusar; 195 testes.

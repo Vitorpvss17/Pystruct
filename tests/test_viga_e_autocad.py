@@ -49,3 +49,10 @@ def test_dimensionar_secao_viga():
     assert res.d == pytest.approx(50 - 3 - 0.5 - 1.25 / 2)
     assert res.flexao.ductil
     assert res.distribuicao.n_barras * armadura.area_barra(12.5) >= res.flexao.as_calc
+
+
+def test_barras_da_viga_respeitam_as_min():
+    dados = viga.DadosSecaoViga(mk=10, fck=25, altura=60, base=25, c=3, fil=1.25, fit=0.5, ca=50, bitola=10)
+    res = viga.dimensionar(dados)
+    assert res.flexao.as_calc < res.flexao.as_min == pytest.approx(0.0015 * 25 * 60)
+    assert res.distribuicao.n_barras * armadura.area_barra(10) >= res.flexao.as_min

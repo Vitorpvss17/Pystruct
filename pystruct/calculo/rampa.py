@@ -28,10 +28,6 @@ class ResultadoRampa(SecaoLaje):
     carga: float            # carga de cálculo (kN/m²)
     md: float               # momento de cálculo (kN·m/m)
 
-    @property
-    def armadura_permitida(self) -> bool:
-        return self.flexao.as_calc >= self.flexao.as_min
-
 
 def dimensionar(dados: DadosRampa) -> ResultadoRampa:
     if dados.h <= 0:
