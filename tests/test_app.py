@@ -330,6 +330,16 @@ def test_viga_bielas_esmagadas_e_vk_invalido():
     assert "ramos" in dim.resultado.erro
 
 
+def test_viga_d_com_varias_camadas_na_tela():
+    dim = TelaViga().dimensionamento
+    preencher(dim, {**SECAO, "mk": "120", "base": "14", "c": "2"})
+    dim.calcular()
+    _, res = dim.ultimo
+    assert res.distribuicao.n_camadas > 1
+    assert linha(dim, "Altura útil d").valor == pytest.approx(res.d)
+    assert "camadas" in linha(dim, "d com uma camada").valor
+
+
 def test_viga_secao_estreita_demais():
     dim = TelaViga().dimensionamento
     preencher(dim, {**SECAO, "mk": "5", "base": "6"})

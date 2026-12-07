@@ -72,3 +72,32 @@ def test_viga_acima_da_taxa_maxima():
     dados = viga.DadosSecaoViga(mk=400, fck=25, altura=50, base=20, c=2.5, fil=1.6, fit=0.5, ca=50, bitola=16)
     res = viga.dimensionar(dados)
     assert res.flexao.armadura_dupla and not res.taxa_maxima_ok
+
+
+def test_d_considera_varias_camadas():
+    # 14 × 50, φ 16: só cabem 2 barras por camada; com d de uma camada a armadura sairia menor
+    dados = viga.DadosSecaoViga(mk=120, fck=25, altura=50, base=14, c=2, fil=1.6, fit=0.5, ca=50, bitola=16)
+    res = viga.dimensionar(dados)
+    dist = res.distribuicao
+    assert dist.n_camadas > 1
+    assert res.d_uma_camada == pytest.approx(50 - 2 - 0.5 - 0.8)
+    # CG das camadas: a primeira a 3,3 cm da face, as seguintes a cada φ + av = 1,6 + 2,0
+    camadas = dist.barras_em_cada_camada()
+    acg = sum(n * (3.3 + i * 3.6) for i, n in enumerate(camadas)) / sum(camadas)
+    assert res.d == pytest.approx(50 - acg)
+    assert res.d < res.d_uma_camada
+    # convergiu: redimensionar com esse d dá a mesma distribuição
+    de_novo = armadura.distribuir_barras_viga(
+        viga.flexao.dimensionar(res.md, 25, 50, res.d, 14, res.flexao.as_min, d_linha=res.d_linha).as_adotada,
+        16, 14, 2, 0.5,
+    )
+    assert de_novo.n_barras == dist.n_barras
+    # e a armadura é maior que a calculada com d de uma camada
+    uma = viga.flexao.dimensionar(res.md, 25, 50, res.d_uma_camada, 14, res.flexao.as_min, d_linha=res.d_linha)
+    assert res.flexao.as_calc > uma.as_calc
+
+
+def test_uma_camada_nao_muda_d():
+    dados = viga.DadosSecaoViga(mk=50, fck=25, altura=50, base=20, c=3, fil=1.25, fit=0.5, ca=50, bitola=12.5)
+    res = viga.dimensionar(dados)
+    assert res.distribuicao.n_camadas == 1 and res.d == res.d_uma_camada

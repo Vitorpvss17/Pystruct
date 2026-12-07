@@ -452,6 +452,8 @@ class PaginaDimensionamento:
             Linha("Flexão", ""),
             Linha("Md", res.md, "kN·m"),
             Linha("Altura útil d", res.d, "cm"),
+            *([Linha("d com uma camada", f"{formatar(res.d_uma_camada)} cm (CG de {dist.n_camadas} camadas acima)")]
+              if res.d < res.d_uma_camada else []),
             Linha("Linha neutra x", fl.x, "cm"),
             Linha("x/d", f"{formatar(fl.x_d)} - " + ("permitida" if fl.ductil else "não permitida"), alerta=not fl.ductil),
             *self._linhas_armadura_dupla(dados, res),
