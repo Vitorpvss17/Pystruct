@@ -121,6 +121,8 @@ class CartaoResultado(ft.Card):
 
     @staticmethod
     def _linha(linha: Linha) -> ft.Control:
+        if linha.valor == "" and not linha.unidade:  # subtítulo dentro do cartão
+            return ft.Text(linha.rotulo, theme_style=ft.TextThemeStyle.TITLE_SMALL, color=ft.Colors.PRIMARY)
         cor = ft.Colors.ERROR if linha.alerta else None
         return ft.Row(
             [

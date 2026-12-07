@@ -62,6 +62,20 @@ class ResultadoViga:
         return self.momentos_apoio[vao] + self.cortantes[vao] * x - self.q[vao] * x ** 2 / 2
 
     @property
+    def cortantes_apoios(self) -> list[tuple[float | None, float | None]]:
+        """Força cortante (kN) logo à esquerda e logo à direita de cada apoio.
+
+        None onde não há viga (apoio extremo sem balanço). A diferença entre
+        os dois lados é a reação do apoio.
+        """
+        n = self.n_vaos
+        esquerda: list[float | None] = [-self.balanco_esq.q * self.balanco_esq.L if self.balanco_esq else None]
+        esquerda += [self.cortantes[k] - self.q[k] * self.L[k] for k in range(n)]
+        direita: list[float | None] = list(self.cortantes)
+        direita.append(self.balanco_dir.q * self.balanco_dir.L if self.balanco_dir else None)
+        return list(zip(esquerda, direita))
+
+    @property
     def posicoes_apoios(self) -> list[float]:
         """Abscissa de cada apoio, com x = 0 na ponta do balanço esquerdo (ou no 1º apoio)."""
         inicio = self.balanco_esq.L if self.balanco_esq else 0.0

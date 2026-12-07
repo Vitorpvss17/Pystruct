@@ -4,7 +4,7 @@ Programa de dimensionamento de estruturas de concreto armado desenvolvido como T
 
 - **Rampa** e **Escada**: lajes inclinadas armadas em uma direção
 - **Laje maciça**: armada em uma direção (faixa de 1 m) ou em duas direções (tabelas de Bares, tipos 1 a 6), com momentos, reações nas vigas, armaduras e verificação da flecha (imediata e diferida, com Branson); planta com os vínculos e as reações
-- **Viga**: análise de viga contínua (com ou sem balanços) pelo método dos deslocamentos, dimensionamento à flexão de qualquer momento da análise e geração do desenho da seção no AutoCAD (`.scr`)
+- **Viga**: análise de viga contínua (com ou sem balanços) pelo método dos deslocamentos, dimensionamento à flexão de qualquer momento da análise, estribos para a força cortante (Modelo I da NBR 6118) e geração do desenho da seção no AutoCAD (`.scr`)
 
 ## Como rodar
 

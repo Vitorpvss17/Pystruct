@@ -90,7 +90,10 @@ Ordem sugerida: fechar As,mín/ρmín (seção 5 e 6) → cisalhamento → armad
 
 | Status | Item | Observações |
 |---|---|---|
-| ⬜ | Cisalhamento da viga (estribos) | Hoje a viga só é dimensionada à flexão. Falta Vsd, VRd2, Asw/s e estribo mínimo (NBR 6118, modelo I ou II). A análise ainda não devolve o diagrama de cortantes ao longo dos vãos, só as reações |
+| ✅ | Cisalhamento da viga (estribos) | `calculo/cisalhamento.py`, Modelo I (θ = 45°, estribos verticais): VRd2, Vc0, VSd,mín, Asw/s, Asw,mín = 0,2·fct,m/fywk·bw, fywd ≤ 435 MPa, s máx (0,6d ≤ 30 ou 0,3d ≤ 20), st máx entre ramos, 5 mm ≤ φt ≤ bw/10; espaçamento arredondado para baixo. Análise: `cortantes_apoios` (V à esquerda e à direita de cada apoio, com balanços), colunas na tabela e escolha do cortante que vai com o momento para o dimensionamento. Tela: Vk opcional, aço do estribo (padrão CA-50, a favor da segurança) e nº de ramos. Validado com Bastos, *Vigas* (2024), 19.10, 20.10 e 21.9: VRd2, VSd,mín, Asw e Asw,mín ≤ 1%; `tests/test_cisalhamento.py`. Testado no navegador (2026-12-07) |
+| ❓ | VS1 de Bastos com estribo CA-60 | Bastos decide pela armadura mínima com o VSd,mín da tabela A-5 (feita para CA-50, 137,9 kN); com CA-60 o VSd,mín coerente é 130,4 kN < VSd = 134 kN, e o Pystruct calcula Asw = 2,0 cm²/m (> 1,84). Mantido o cálculo coerente, a favor da segurança |
+| ❓ | Sem redução da força cortante junto aos apoios (NBR 6118, 17.4.1.2.1) | Como em Bastos, a favor da segurança. Também não há Modelo II (θ entre 30° e 45°), que daria menos estribo |
+| ⬜ | Diagrama de cortantes na aba Análise | Hoje só a tabela mostra V à esquerda/direita de cada apoio |
 | ⬜ | Armadura dupla (x/d > 0,45) | `flexao.py` só marca `ductil=False`; falta calcular As' ou orientar a aumentar a seção |
 | ⬜ | Flecha da viga | Reaproveitar `calculo/flecha.py` |
 | ⬜ | ρmín pela tabela 17.3 da NBR 6118 | Hoje fixo em 0,15% (vale até C30) |
@@ -140,3 +143,4 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-10-22**: Tela da laje no Flet (quarta aba do app), planta com vínculos e reações, espaçamento máximo adotado nas barras da laje; 121 testes.
 - **2026-10-25**: Flecha das lajes (etapa 5): módulo `calculo/flecha.py`, seção "Flecha" na tela da laje, validação com a tabela 19 e os itens 3.18.6.1 a 3.18.6.3 de Bastos (2005); 159 testes. Renomear a pasta para `Pystruct` ficou para quando o Claude Code estiver fechado.
 - **2026-12-07**: Commit da flecha das lajes e README atualizado. Panorama geral do app: lacunas registradas na seção 7 (cisalhamento, armadura dupla, flecha da viga, ρmín, memória para todas as estruturas).
+- **2026-12-07**: Cisalhamento da viga (Modelo I) no cálculo, na análise (cortantes nos apoios) e na tela, validado com três vigas de Bastos (2024); 180 testes.

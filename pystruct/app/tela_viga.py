@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import fields
 
 import flet as ft
 
-from ..calculo import viga, viga_continua
+from ..calculo import cisalhamento, viga, viga_continua
 from ..export import autocad, memoria
 from ..formatacao import formatar
 from . import desenho_viga
@@ -15,7 +16,10 @@ from .desenho import Desenho
 
 # q e L lado a lado em qualquer largura de tela
 COLUNAS_PAR = {"xs": 6}
-COLUNAS_TABELA = ("Apoio", "M apoio (kN·m)", "Reação (kN)", "Vão", "M+ máx (kN·m)")
+COLUNAS_TABELA = ("Apoio", "M apoio (kN·m)", "V esq. (kN)", "V dir. (kN)", "Reação (kN)", "Vão", "M+ máx (kN·m)")
+
+# esforço escolhido na análise: (rótulo, valor)
+Esforco = tuple[str, float]
 
 
 def _campos_carga(prefixo: str) -> dict[str, CampoNumero]:
@@ -73,12 +77,13 @@ class CamposBalanco:
 class PaginaAnalise:
     """Análise da viga contínua: vãos, cargas, esforços e diagrama."""
 
-    def __init__(self, ao_escolher_momento: Callable[[str, float], None]):
-        self.ao_escolher_momento = ao_escolher_momento
+    def __init__(self, ao_escolher: Callable[[Esforco, Esforco | None], None]):
+        self.ao_escolher = ao_escolher
         self.vaos: list[dict[str, CampoNumero]] = []
         self.resultado: viga_continua.ResultadoViga | None = None
         self.erro: str | None = None
         self.momentos: dict[str, float] = {}
+        self.cortantes: dict[str, float] = {}
 
         self.bal_esq = CamposBalanco("esquerdo", self.atualizar_esquema)
         self.bal_dir = CamposBalanco("direito", self.atualizar_esquema)
@@ -126,6 +131,7 @@ class PaginaAnalise:
         )
         self.diagrama = Desenho(240, self._desenhar_diagrama)
         self.escolha_momento = ft.Dropdown(label="Momento para dimensionar", expand=True)
+        self.escolha_cortante = ft.Dropdown(label="Cortante para os estribos", expand=True)
         self.saida = ft.Column(spacing=16)
         self.raiz = _pagina([
             ft.ResponsiveRow(
@@ -165,7 +171,7 @@ class PaginaAnalise:
     # resultados
 
     def limpar_resultado(self) -> None:
-        self.resultado, self.momentos = None, {}
+        self.resultado, self.momentos, self.cortantes = None, {}, {}
         self.botao_memoria.disabled = True
         self.saida.controls = [ft.Text("Preencha os dados e clique em Calcular.", color=ft.Colors.ON_SURFACE_VARIANT)]
 
@@ -181,11 +187,13 @@ class PaginaAnalise:
 
     def _linhas_tabela(self, res: viga_continua.ResultadoViga) -> list[ft.DataRow]:
         linhas = []
-        for k in range(res.n_vaos + 1):
+        for k, (v_esq, v_dir) in enumerate(res.cortantes_apoios):
             tem_vao = k < res.n_vaos
             valores = (
                 str(k + 1),
                 formatar(res.momentos_apoio[k]),
+                "" if v_esq is None else formatar(v_esq),
+                "" if v_dir is None else formatar(v_dir),
                 formatar(res.reacoes[k]),
                 str(k + 1) if tem_vao else "",
                 formatar(res.momentos_positivos[k]) if tem_vao else "",
@@ -227,21 +235,35 @@ class PaginaAnalise:
         ]
         self.escolha_momento.value = max(self.momentos, key=lambda rotulo: abs(self.momentos[rotulo]))
 
+        self.cortantes = {}
+        for k, (v_esq, v_dir) in enumerate(res.cortantes_apoios):
+            for lado, v in (("à esquerda", v_esq), ("à direita", v_dir)):
+                if v is not None:
+                    self.cortantes[f"Apoio {k + 1}, {lado}"] = v
+        self.escolha_cortante.options = [
+            ft.DropdownOption(key=rotulo, text=f"{rotulo}: {formatar(abs(v))} kN") for rotulo, v in self.cortantes.items()
+        ]
+        self.escolha_cortante.value = max(self.cortantes, key=lambda rotulo: abs(self.cortantes[rotulo]))
+
         self.saida.controls = [
             ft.Row([self.tabela], scroll=ft.ScrollMode.AUTO),
             ft.Text("Diagrama de momentos fletores (kN·m)", theme_style=ft.TextThemeStyle.TITLE_SMALL),
             self.diagrama,
+            ft.Text("Esforços para o dimensionamento", theme_style=ft.TextThemeStyle.TITLE_SMALL),
+            ft.Row([self.escolha_momento]),
             ft.Row(
-                [self.escolha_momento,
-                 ft.FilledTonalButton("Dimensionar", icon=ft.Icons.ARROW_FORWARD, on_click=self.enviar_momento)],
+                [self.escolha_cortante,
+                 ft.FilledTonalButton("Dimensionar", icon=ft.Icons.ARROW_FORWARD, on_click=self.enviar_esforcos)],
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
         ]
 
-    def enviar_momento(self, _=None) -> None:
-        rotulo = self.escolha_momento.value
-        if rotulo in self.momentos:
-            self.ao_escolher_momento(rotulo, self.momentos[rotulo])
+    def enviar_esforcos(self, _=None) -> None:
+        """Leva o momento e o cortante escolhidos para a aba de dimensionamento."""
+        rotulo_m, rotulo_v = self.escolha_momento.value, self.escolha_cortante.value
+        if rotulo_m in self.momentos:
+            cortante = (rotulo_v, self.cortantes[rotulo_v]) if rotulo_v in self.cortantes else None
+            self.ao_escolher((rotulo_m, self.momentos[rotulo_m]), cortante)
 
     async def salvar_memoria(self, _=None) -> None:
         if self.resultado is not None:
@@ -256,16 +278,19 @@ DADOS_SECAO = [
 MATERIAIS = [
     Entrada("fck", "fck", "MPa"),
     Entrada("ca", "Aço CA", "kgf/mm²", "50"),
+    Entrada("ca_estribo", "Aço do estribo CA", "kgf/mm²", "50"),
 ]
 ARMADURA = [
     Entrada("fil", "φl - diâmetro longitudinal", "cm"),
     Entrada("fit", "φt - diâmetro do estribo", "cm"),
     Entrada("bitola", "Bitola das barras", "mm"),
+    Entrada("ramos", "Ramos do estribo", padrao="2"),
 ]
+CAMPOS_FLEXAO = {campo.name for campo in fields(viga.DadosSecaoViga)}
 
 
 class PaginaDimensionamento:
-    """Dimensionamento da seção à flexão e detalhamento das barras."""
+    """Dimensionamento da seção à flexão e à força cortante, com o detalhamento das barras e dos estribos."""
 
     def __init__(self):
         self.campos: dict[str, CampoNumero] = {}
@@ -275,12 +300,15 @@ class PaginaDimensionamento:
         self.mk = CampoNumero(Entrada("mk", "Mk - em módulo", "kN·m"))
         self.mk.on_change = self._mk_alterado
         self.campos["mk"] = self.mk
+        # Vk é opcional: vazio, os estribos não são dimensionados
+        self.vk = CampoNumero(Entrada("vk", "Vk - em módulo (opcional)", "kN"))
+        self.vk.on_change = self._vk_alterado
         self.botao_autocad = ft.OutlinedButton(
             "Script do AutoCAD", icon=ft.Icons.ARCHITECTURE, on_click=self.gerar_autocad, disabled=True,
         )
         formulario = ft.Column(
             [
-                secao("Esforço", [self.mk]),
+                secao("Esforços", [self.mk, self.vk]),
                 secao("Seção", self._criar_campos(DADOS_SECAO)),
                 secao("Materiais", self._criar_campos(MATERIAIS)),
                 secao("Armadura", self._criar_campos(ARMADURA)),
@@ -311,20 +339,35 @@ class PaginaDimensionamento:
         self.mk.error = None
         self.mk.helper = None
 
-    def usar_momento(self, origem: str, momento: float) -> None:
-        """Preenche Mk com um momento vindo da análise da viga."""
-        self.mk.value = formatar(abs(momento))
+    def _vk_alterado(self, _=None) -> None:
+        self.vk.error = None
+        self.vk.helper = None
+
+    def usar_esforcos(self, momento: Esforco, cortante: Esforco | None = None) -> None:
+        """Preenche Mk (e Vk) com os esforços vindos da análise da viga."""
+        origem, valor = momento
+        self.mk.value = formatar(abs(valor))
         self.mk.error = None
         self.mk.helper = f"da análise: {origem.split(' (')[0]}"
+        if cortante is not None:
+            origem, valor = cortante
+            self.vk.value = formatar(abs(valor))
+            self.vk.error = None
+            self.vk.helper = f"da análise: {origem}"
 
     def calcular(self, _=None) -> None:
         valores = ler_campos(self.campos)
-        if valores is None:
+        vk_digitado = bool((self.vk.value or "").strip())
+        vk = ler_campos({"vk": self.vk}) if vk_digitado else {}
+        if valores is None or vk is None:
             self._falhou("Corrija os campos marcados.")
             return
         try:
-            dados = viga.DadosSecaoViga(**valores)
+            dados = viga.DadosSecaoViga(**{k: v for k, v in valores.items() if k in CAMPOS_FLEXAO})
             res = viga.dimensionar(dados)
+            estribos = cisalhamento.dimensionar(
+                vk["vk"], dados.fck, dados.base, res.d, valores["ca_estribo"], dados.fit, valores["ramos"], dados.c,
+            ) if vk else None
         except (ValueError, ZeroDivisionError) as erro:
             self._falhou(str(erro))
             return
@@ -333,6 +376,7 @@ class PaginaDimensionamento:
         self.botao_autocad.disabled = False
         fl, dist = res.flexao, res.distribuicao
         self.resultado.mostrar([
+            Linha("Flexão", ""),
             Linha("Md", res.md, "kN·m"),
             Linha("Altura útil d", res.d, "cm"),
             Linha("Linha neutra x", fl.x, "cm"),
@@ -345,7 +389,36 @@ class PaginaDimensionamento:
             Linha("Barras em cada camada", str(dist.barras_por_camada)),
             Linha("Nº de camadas", str(dist.n_camadas)),
             Linha("Barras na última camada", str(dist.barras_ultima_camada)),
+            Linha("Força cortante (Modelo I)", ""),
+            *self._linhas_estribos(dados, valores, estribos),
         ])
+
+    @staticmethod
+    def _linhas_estribos(
+        dados: viga.DadosSecaoViga, valores: dict[str, float], est: cisalhamento.ResultadoCisalhamento | None,
+    ) -> list[Linha]:
+        if est is None:
+            return [Linha("Estribos", "informe Vk para dimensionar")]
+        linhas = [
+            Linha("VSd", est.vsd, "kN"),
+            Linha("VRd2 - bielas", f"{formatar(est.vrd2)} kN - " + ("ok" if est.bielas_ok else "esmagam"),
+                  alerta=not est.bielas_ok),
+        ]
+        if not est.bielas_ok:
+            return linhas + [Linha("Estribos", "aumente a seção ou o fck", alerta=True)]
+        linhas += [
+            Linha("VSd,mín", est.vsd_min, "kN"),
+            Linha("Asw/s calculada", est.asw, "cm²/m"),
+            Linha("Asw/s mínima", est.asw_min, "cm²/m"),
+            Linha("Estribos", f"{int(valores['ramos'])} ramos φ {formatar(dados.fit * 10, 1)} mm "
+                              f"c/ {formatar(est.espacamento, 0)} cm"),
+            Linha("s máximo", est.s_max, "cm", casas=1),
+            Linha("Distância entre ramos", f"{formatar(est.st, 1)} cm (máx. {formatar(est.st_max, 1)})",
+                  alerta=not est.ramos_ok),
+        ]
+        if not est.diametro_ok:
+            linhas.append(Linha("φt", "fora de 5 mm ≤ φt ≤ bw/10", alerta=True))
+        return linhas
 
     def _falhou(self, mensagem: str) -> None:
         self.ultimo = None
@@ -365,7 +438,7 @@ class TelaViga:
 
     def __init__(self):
         self.dimensionamento = PaginaDimensionamento()
-        self.analise = PaginaAnalise(self.dimensionar_momento)
+        self.analise = PaginaAnalise(self.dimensionar_esforcos)
         self.abas = ft.Tabs(
             length=2,
             expand=True,
@@ -383,7 +456,7 @@ class TelaViga:
             expand=True,
         )
 
-    def dimensionar_momento(self, origem: str, momento: float) -> None:
-        self.dimensionamento.usar_momento(origem, momento)
+    def dimensionar_esforcos(self, momento: Esforco, cortante: Esforco | None) -> None:
+        self.dimensionamento.usar_esforcos(momento, cortante)
         self.abas.selected_index = 1
 

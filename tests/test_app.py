@@ -6,7 +6,7 @@ from pystruct.app import desenho_laje, desenho_viga
 from pystruct.app.tela_laje import TelaLaje
 from pystruct.app.tela_laje_inclinada import TelaEscada, TelaRampa
 from pystruct.app.tela_viga import TelaViga
-from pystruct.calculo import escada, laje, rampa, viga, viga_continua
+from pystruct.calculo import cisalhamento, escada, laje, rampa, viga, viga_continua
 from pystruct.formatacao import formatar
 
 RAMPA = dict(v="0,3", h="1,2", espessura="20", c="2,5", ca="50", fck="25", rev="1", bitola="10", bitola_sec="6,3")
@@ -150,10 +150,19 @@ def test_viga_momento_da_analise_vai_para_o_dimensionamento():
 
     # o maior momento em módulo vem pré-selecionado: apoio central de 2 vãos iguais
     assert analise.escolha_momento.value == "Apoio 2 (negativo)"
-    analise.enviar_momento()
+    # e o maior cortante: à esquerda do apoio central (o balanço alivia o vão 2)
+    v_esq, v_dir = esperado.cortantes_apoios[1]
+    assert abs(v_esq) > abs(v_dir)
+    assert analise.escolha_cortante.value == "Apoio 2, à esquerda"
+    assert analise.tabela.rows[1].cells[2].content.value == formatar(v_esq)
+    assert analise.tabela.rows[0].cells[2].content.value == ""  # apoio 1 sem balanço
+    assert analise.tabela.rows[2].cells[3].content.value == formatar(esperado.balanco_dir.q * esperado.balanco_dir.L)
+    analise.enviar_esforcos()
     dim = tela.dimensionamento
     assert dim.mk.valor() == pytest.approx(abs(esperado.momentos_apoio[1]), abs=1e-3)
     assert "Apoio 2" in dim.mk.helper
+    assert dim.vk.valor() == pytest.approx(abs(v_esq), abs=1e-3)
+    assert dim.vk.helper == "da análise: Apoio 2, à esquerda"
     assert tela.abas.selected_index == 1
 
     # editar Mk à mão apaga a indicação de origem
@@ -175,6 +184,43 @@ def test_viga_dimensionamento_igual_ao_back_end():
     assert linha(dim, "Md").valor == pytest.approx(esperado.md)
     assert linha(dim, "Área de aço calculada").valor == pytest.approx(esperado.flexao.as_calc)
     assert linha(dim, "Número de barras").valor.startswith(str(esperado.distribuicao.n_barras))
+
+
+def test_viga_estribos_iguais_ao_back_end():
+    dim = TelaViga().dimensionamento
+    preencher(dim, SECAO)
+    dim.calcular()
+    assert linha(dim, "Estribos").valor == "informe Vk para dimensionar"
+
+    dim.vk.value = "120"
+    dim.campos["ramos"].value = "2"
+    dim.calcular()
+    assert dim.resultado.erro is None
+    d = viga.dimensionar(viga.DadosSecaoViga(mk=80, fck=25, altura=50, base=20, c=2.5, fil=1.6,
+                                             fit=0.5, ca=50, bitola=16)).d
+    esperado = cisalhamento.dimensionar(120, 25, 20, d, 50, 0.5, 2, 2.5)
+    assert linha(dim, "VSd").valor == pytest.approx(168)
+    assert linha(dim, "Asw/s calculada").valor == pytest.approx(esperado.asw)
+    assert linha(dim, "Estribos").valor == f"2 ramos φ 5,0 mm c/ {esperado.espacamento:.0f} cm"
+    assert not linha(dim, "VRd2 - bielas").alerta
+
+
+def test_viga_bielas_esmagadas_e_vk_invalido():
+    dim = TelaViga().dimensionamento
+    preencher(dim, SECAO)
+    dim.vk.value = "500"
+    dim.calcular()
+    assert linha(dim, "VRd2 - bielas").alerta
+    assert linha(dim, "Estribos").valor == "aumente a seção ou o fck"
+
+    dim.vk.value = "abc"
+    dim.calcular()
+    assert dim.resultado.erro == "Corrija os campos marcados." and dim.vk.error
+
+    dim.vk.value = "100"
+    dim.campos["ramos"].value = "1"
+    dim.calcular()
+    assert "ramos" in dim.resultado.erro
 
 
 def test_viga_secao_estreita_demais():
