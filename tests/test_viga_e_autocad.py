@@ -43,7 +43,7 @@ def test_viga_nao_cabe_nenhuma_barra():
 
 
 def test_dimensionar_secao_viga():
-    dados = viga.DadosSecaoViga(mk=50, fck=25, altura=50, base=20, c=3, fil=1.25, fit=0.5, ca=50, bitola=12.5)
+    dados = viga.DadosSecaoViga(mk=50, fck=25, altura=50, base=20, c=3, fit=0.5, ca=50, bitola=12.5)
     res = viga.dimensionar(dados)
     assert res.md == pytest.approx(70)
     assert res.d == pytest.approx(50 - 3 - 0.5 - 1.25 / 2)
@@ -52,14 +52,14 @@ def test_dimensionar_secao_viga():
 
 
 def test_barras_da_viga_respeitam_as_min():
-    dados = viga.DadosSecaoViga(mk=10, fck=25, altura=60, base=25, c=3, fil=1.25, fit=0.5, ca=50, bitola=10)
+    dados = viga.DadosSecaoViga(mk=10, fck=25, altura=60, base=25, c=3, fit=0.5, ca=50, bitola=10)
     res = viga.dimensionar(dados)
     assert res.flexao.as_calc < res.flexao.as_min == pytest.approx(0.0015 * 25 * 60)
     assert res.distribuicao.n_barras * armadura.area_barra(10) >= res.flexao.as_min
 
 
 def test_viga_com_armadura_dupla():
-    dados = viga.DadosSecaoViga(mk=180, fck=25, altura=50, base=20, c=2.5, fil=1.6, fit=0.5, ca=50, bitola=16)
+    dados = viga.DadosSecaoViga(mk=180, fck=25, altura=50, base=20, c=2.5, fit=0.5, ca=50, bitola=16)
     res = viga.dimensionar(dados)
     assert res.d_linha == pytest.approx(2.5 + 0.5 + 0.8)
     assert res.flexao.armadura_dupla
@@ -69,14 +69,14 @@ def test_viga_com_armadura_dupla():
 
 
 def test_viga_acima_da_taxa_maxima():
-    dados = viga.DadosSecaoViga(mk=400, fck=25, altura=50, base=20, c=2.5, fil=1.6, fit=0.5, ca=50, bitola=16)
+    dados = viga.DadosSecaoViga(mk=400, fck=25, altura=50, base=20, c=2.5, fit=0.5, ca=50, bitola=16)
     res = viga.dimensionar(dados)
     assert res.flexao.armadura_dupla and not res.taxa_maxima_ok
 
 
 def test_d_considera_varias_camadas():
     # 14 × 50, φ 16: só cabem 2 barras por camada; com d de uma camada a armadura sairia menor
-    dados = viga.DadosSecaoViga(mk=120, fck=25, altura=50, base=14, c=2, fil=1.6, fit=0.5, ca=50, bitola=16)
+    dados = viga.DadosSecaoViga(mk=120, fck=25, altura=50, base=14, c=2, fit=0.5, ca=50, bitola=16)
     res = viga.dimensionar(dados)
     dist = res.distribuicao
     assert dist.n_camadas > 1
@@ -98,6 +98,6 @@ def test_d_considera_varias_camadas():
 
 
 def test_uma_camada_nao_muda_d():
-    dados = viga.DadosSecaoViga(mk=50, fck=25, altura=50, base=20, c=3, fil=1.25, fit=0.5, ca=50, bitola=12.5)
+    dados = viga.DadosSecaoViga(mk=50, fck=25, altura=50, base=20, c=3, fit=0.5, ca=50, bitola=12.5)
     res = viga.dimensionar(dados)
     assert res.distribuicao.n_camadas == 1 and res.d == res.d_uma_camada

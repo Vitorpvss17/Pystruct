@@ -7,7 +7,7 @@ from ..calculo import flecha, laje
 from ..calculo.laje import SecaoArmada, Vinculo
 from ..formatacao import formatar, ler_numero
 from . import desenho_laje
-from .componentes import COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, ler_campos, secao
+from .componentes import COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, secao
 from .desenho import Desenho
 
 GEOMETRIA = [
@@ -52,7 +52,10 @@ class TelaLaje:
 
     def __init__(self):
         self.campos: dict[str, CampoNumero] = {}
-        self.resultado = CartaoResultado()
+        self.resultado = CartaoResultado(Memoria("Laje maciça", "memoria_laje.txt", (
+            "ABNT NBR 6118:2014 - Projeto de estruturas de concreto - Procedimento",
+            "BASTOS, P. S. S. Lajes de concreto. Bauru: UNESP, 2005 (tabelas de Bares adaptadas por Pinheiro)",
+        )))
         self.res: laje.ResultadoLaje | None = None
         self.reacoes_desenho: dict[str, float] | None = None
         self.vinculos = {
@@ -89,6 +92,7 @@ class TelaLaje:
             ],
             spacing=20,
         )
+        self.resultado.formulario = formulario
         self.raiz = ft.Column(
             [
                 ft.Text(self.titulo, theme_style=ft.TextThemeStyle.HEADLINE_SMALL),

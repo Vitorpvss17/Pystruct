@@ -1,4 +1,4 @@
-"""Memória de cálculo em texto da análise da viga contínua."""
+"""Memórias de cálculo em texto: análise da viga contínua e telas de dimensionamento."""
 from __future__ import annotations
 
 import numpy as np
@@ -33,3 +33,38 @@ def memoria_viga_continua(res: ResultadoViga) -> str:
             f"Posição dos máximos a partir do início de cada vão (m): {res.posicoes_maximo}",
         ]
     return "\n".join(linhas) + "\n"
+
+
+LARGURA = 72
+
+
+def _linha_pontilhada(rotulo: str, valor: str, recuo: str = "  ") -> str:
+    pontos = max(LARGURA - len(recuo) - len(rotulo) - len(valor) - 2, 3)
+    return f"{recuo}{rotulo} {'.' * pontos} {valor}"
+
+
+def memoria_dimensionamento(
+    titulo: str,
+    entradas: list[tuple[str, str]],
+    resultados: list[tuple[str, str, bool]],
+    referencias: list[str],
+) -> str:
+    """Memória de uma tela: dados de entrada, resultados e referências.
+
+    `entradas` e `resultados` vêm em ordem; um item com valor vazio é o título de
+    um grupo. Nos resultados, o terceiro campo marca alertas (linha com "(!)").
+    """
+    texto = ["PYSTRUCT - MEMÓRIA DE CÁLCULO", titulo.upper(), "=" * LARGURA, "", "DADOS DE ENTRADA"]
+    for rotulo, valor in entradas:
+        texto.append(f"{rotulo}:" if not valor else _linha_pontilhada(rotulo, valor))
+    texto += ["", "RESULTADOS"]
+    for rotulo, valor, alerta in resultados:
+        if not valor:
+            texto.append(f"{rotulo}:")
+        else:
+            texto.append(_linha_pontilhada(rotulo, valor) + ("  (!)" if alerta else ""))
+    if any(alerta for *_, alerta in resultados):
+        texto += ["", "(!) item fora do permitido ou que pede atenção"]
+    if referencias:
+        texto += ["", "REFERÊNCIAS"] + [f"- {r}" for r in referencias]
+    return "\n".join(texto) + "\n"

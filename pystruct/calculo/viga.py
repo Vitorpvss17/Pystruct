@@ -19,10 +19,14 @@ class DadosSecaoViga:
     altura: float  # cm
     base: float    # cm
     c: float       # cobrimento (cm)
-    fil: float     # diâmetro da armadura longitudinal (cm)
     fit: float     # diâmetro do estribo (cm)
     ca: float      # kgf/mm²
-    bitola: float  # bitola escolhida para as barras (mm)
+    bitola: float  # bitola das barras longitudinais (mm), também usada em d e d'
+
+    @property
+    def fil(self) -> float:
+        """Diâmetro das barras longitudinais (cm)."""
+        return self.bitola / 10
 
 
 @dataclass

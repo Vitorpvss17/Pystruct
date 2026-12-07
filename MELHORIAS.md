@@ -102,11 +102,11 @@ Ordem sugerida: fechar As,mín/ρmín (seção 5 e 6) → cisalhamento → armad
 | ❓ | Limites da armadura dupla | Válida até C50 (x/d ≤ 0,45, 0,8x e 0,85fcd fixos). O script do AutoCAD ainda não desenha A's |
 | ✅ | Flecha da viga | `calculo/flecha_viga.py`: por vão, com a combinação quase permanente (g + ψ2·q; a parcela variável entra como % da carga, a mesma em todos os vãos, e os esforços da análise são escalados por 1 − (1 − ψ2)·fração). Ma = momento positivo do vão, Branson com As das barras adotadas e A's (armadura dupla ou porta-estribo) no estádio II, flecha imediata pela linha elástica exata do vão (carga + momentos dos apoios), αf com ρ'. `flecha.inercia_estadio_ii` passou a aceitar A's. Tela: seção "Flecha", verificada quando Mk vem do momento positivo de um vão da análise. Validado com Bastos, *Vigas* (2024): 16.12 (biapoiada: ai = 1,57, at = 3,64 cm) e 19.8 (VS1 tramo 1: xII, III, (EI)eq e ai = 0,62 cm do Ftool). Testado no navegador (2026-12-07) |
 | ✅ | `d` da viga com várias camadas de barras | `viga.dimensionar`: parte de d com uma camada e, se as barras não cabem, mede d até o CG das camadas (primeira a c + φt + φl/2, as seguintes a cada φ + av) e redimensiona até a distribuição não mudar. A tela mostra o d de uma camada para comparação. Antes, d ficava superestimado (contra a segurança) (2026-12-07) |
-| ❓ | Duas entradas para o diâmetro longitudinal | φl (cm) entra no d e a bitola (mm) nas barras; deveriam ser a mesma. Unificar ou explicar na tela |
+| ✅ | Uma entrada para o diâmetro longitudinal | O campo φl (cm) saiu; `DadosSecaoViga.fil` vem da bitola das barras (mm), usada em d, d' e na distribuição (2026-12-07) |
 | ❓ | Ma da flecha: quase permanente na viga, rara na laje | A viga segue Bastos, *Vigas* (2024), que usa Md,serv quase permanente; a laje segue Bastos, *Lajes* (2005), que usa a combinação rara. A NBR 6118 (17.3.2.1.1) pede Ma na combinação usada na verificação; vale padronizar |
 | ❓ | Flecha da viga: balanços e redistribuição | Balanços não têm flecha calculada (dependem da rotação do apoio). A análise não faz a redistribuição de momentos que Bastos aplica na VS1 |
 | ✅ | ρmín pela tabela 17.3 da NBR 6118 | `flexao.TAXAS_MINIMAS` (C20 a C90, copiada da tabela A-2 de Bastos, *Vigas*), interpolada entre classes; 0,15% abaixo de C20; erro acima de C90. A tabela pressupõe CA-50 e d/h = 0,8 (2026-12-07) |
-| ⬜ | Memória de cálculo para todas as estruturas | Hoje só a viga contínua exporta memória (`export/memoria.py`) |
+| ✅ | Memória de cálculo para todas as estruturas | `CartaoResultado` ganhou o botão "Salvar memória de cálculo" (rampa, escada, laje e seção da viga): dados de entrada lidos do próprio formulário (por seção, sem os campos desabilitados, com a origem do Mk), resultados do cartão com "(!)" nos alertas e referências bibliográficas. Texto em `export/memoria.memoria_dimensionamento`. O salvamento em si usa o mesmo `salvar_texto` da análise, ainda não conferido no desktop (seção 1) (2026-12-07) |
 | ⬜ | Validação de rampa e de viga contínua com apoios simples | Sem exemplo resolvido na bibliografia atual (seção 2) |
 
 ## 6. Lajes maciças
@@ -160,3 +160,4 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-12-07**: Modelo de Cálculo II (θ de 30° a 45°) e redução do cortante junto aos apoios, validados com Bastos, *Força Cortante* (2023); 226 testes.
 - **2026-12-07**: Flecha da viga por vão (quase permanente, Branson com A's, linha elástica exata), validada com Bastos, *Vigas* 16.12 e 19.8; 241 testes.
 - **2026-12-07**: d da viga medido até o CG das camadas de barras, com redimensionamento; 244 testes.
+- **2026-12-07**: φl unificado com a bitola das barras; memória de cálculo em todas as telas de dimensionamento; 249 testes.

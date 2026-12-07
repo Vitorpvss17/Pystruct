@@ -10,7 +10,7 @@ from ..calculo import armadura, cisalhamento, flecha, flecha_viga, viga, viga_co
 from ..export import autocad, memoria
 from ..formatacao import formatar
 from . import desenho_viga
-from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, ler_campos, linha_erro, salvar_texto,
+from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, linha_erro, salvar_texto,
                           secao)
 from .desenho import Desenho
 from .tela_laje import NOMES_AGREGADO
@@ -288,7 +288,6 @@ MATERIAIS = [
     Entrada("ca", "Aço CA", "kgf/mm²", "50"),
 ]
 ARMADURA = [
-    Entrada("fil", "φl - diâmetro longitudinal", "cm"),
     Entrada("fit", "φt - diâmetro do estribo", "cm"),
     Entrada("bitola", "Bitola das barras", "mm"),
 ]
@@ -315,7 +314,11 @@ class PaginaDimensionamento:
         self.ultimo: tuple[viga.DadosSecaoViga, viga.ResultadoSecaoViga] | None = None
         # vão da análise cujo momento positivo está em Mk: só então a flecha é verificada
         self.analise_flecha: tuple[viga_continua.ResultadoViga, int] | None = None
-        self.resultado = CartaoResultado()
+        self.resultado = CartaoResultado(Memoria("Viga - dimensionamento da seção", "memoria_secao_viga.txt", (
+            "ABNT NBR 6118:2014 - Projeto de estruturas de concreto - Procedimento",
+            "BASTOS, P. S. S. Vigas de concreto armado. Bauru: UNESP, 2024",
+            "BASTOS, P. S. S. Dimensionamento de vigas de concreto armado à força cortante. Bauru: UNESP, 2023",
+        )))
 
         self.mk = CampoNumero(Entrada("mk", "Mk - em módulo", "kN·m"))
         self.mk.on_change = self._mk_alterado
@@ -363,6 +366,7 @@ class PaginaDimensionamento:
             ],
             spacing=20,
         )
+        self.resultado.formulario = formulario
         self.raiz = _pagina([
             ft.ResponsiveRow(
                 [

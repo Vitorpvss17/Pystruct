@@ -180,7 +180,7 @@ def test_viga_momento_da_analise_vai_para_o_dimensionamento():
     assert dim.mk.helper is None
 
 
-SECAO = dict(mk="80", fck="25", altura="50", base="20", c="2,5", fil="1,6", fit="0,5", ca="50", bitola="16")
+SECAO = dict(mk="80", fck="25", altura="50", base="20", c="2,5", fit="0,5", ca="50", bitola="16")
 
 
 def test_viga_dimensionamento_igual_ao_back_end():
@@ -188,7 +188,7 @@ def test_viga_dimensionamento_igual_ao_back_end():
     preencher(dim, SECAO)
     dim.calcular()
     assert dim.resultado.erro is None and not dim.botao_autocad.disabled
-    esperado = viga.dimensionar(viga.DadosSecaoViga(mk=80, fck=25, altura=50, base=20, c=2.5, fil=1.6,
+    esperado = viga.dimensionar(viga.DadosSecaoViga(mk=80, fck=25, altura=50, base=20, c=2.5,
                                                     fit=0.5, ca=50, bitola=16))
     assert linha(dim, "Md").valor == pytest.approx(esperado.md)
     assert linha(dim, "Área de aço calculada").valor == pytest.approx(esperado.flexao.as_calc)
@@ -201,7 +201,7 @@ def test_viga_armadura_dupla_na_tela():
     preencher(dim, {**SECAO, "mk": "180"})
     dim.calcular()
     assert dim.resultado.erro is None
-    esperado = viga.dimensionar(viga.DadosSecaoViga(mk=180, fck=25, altura=50, base=20, c=2.5, fil=1.6,
+    esperado = viga.dimensionar(viga.DadosSecaoViga(mk=180, fck=25, altura=50, base=20, c=2.5,
                                                     fit=0.5, ca=50, bitola=16))
     assert not linha(dim, "x/d").alerta
     assert linha(dim, "Área de aço comprimida A's").valor == pytest.approx(esperado.flexao.as_comp)
@@ -265,7 +265,7 @@ def test_viga_estribos_iguais_ao_back_end():
     dim.campos["ramos"].value = "2"
     dim.calcular()
     assert dim.resultado.erro is None
-    d = viga.dimensionar(viga.DadosSecaoViga(mk=80, fck=25, altura=50, base=20, c=2.5, fil=1.6,
+    d = viga.dimensionar(viga.DadosSecaoViga(mk=80, fck=25, altura=50, base=20, c=2.5,
                                              fit=0.5, ca=50, bitola=16)).d
     esperado = cisalhamento.dimensionar(120, 25, 20, d, 50, 0.5, 2, 2.5)
     assert linha(dim, "VSd").valor == pytest.approx(168)
@@ -285,7 +285,7 @@ def test_viga_estribos_modelo_ii_e_reducao():
     assert not dim.theta.disabled
     dim.theta.value = "30"
     dim.calcular()
-    d = viga.dimensionar(viga.DadosSecaoViga(mk=80, fck=25, altura=50, base=20, c=2.5, fil=1.6,
+    d = viga.dimensionar(viga.DadosSecaoViga(mk=80, fck=25, altura=50, base=20, c=2.5,
                                              fit=0.5, ca=50, bitola=16)).d
     esperado = cisalhamento.dimensionar(120, 25, 20, d, 50, 0.5, 2, 2.5, modelo=2, theta=30)
     assert dim.resultado.erro is None
@@ -457,3 +457,70 @@ def test_planta_acompanha_os_vaos_digitados():
     tela.campos["vertical"].value = "4,5"
     tela.campos["vertical"].on_change(None)
     assert {"3,00 m", "4,50 m"} <= set(textos_planta(tela))
+
+
+# memória de cálculo das telas
+
+def test_memoria_da_secao_da_viga():
+    tela = TelaViga()
+    analise, dim = tela.analise, tela.dimensionamento
+    assert dim.resultado.botao_memoria.disabled
+    preencher_vao(analise, 0, "20", "6")
+    analise.calcular()
+    analise.escolha_momento.value = "Vão 1 (positivo)"
+    analise.enviar_esforcos()
+    preencher(dim, {**SECAO, "mk": dim.mk.value})
+    dim.calcular()
+    assert not dim.resultado.botao_memoria.disabled
+    texto = dim.resultado.texto_memoria()
+    assert texto.startswith("PYSTRUCT - MEMÓRIA DE CÁLCULO\nVIGA - DIMENSIONAMENTO DA SEÇÃO")
+    assert "da análise: Vão 1" in texto            # origem do Mk
+    assert "Bitola das barras ....." in texto and " 16 mm" in texto
+    assert "Modelo de cálculo" in texto and "Modelo I (45°)" in texto
+    assert "θ - inclinação" not in texto            # desabilitado no Modelo I
+    assert "Flecha do vão 1:" in texto and "Flecha total at" in texto
+    assert "Vigas de concreto armado" in texto
+
+    # erro no cálculo desabilita o botão
+    dim.campos["altura"].value = "abc"
+    dim.calcular()
+    assert dim.resultado.botao_memoria.disabled
+    with pytest.raises(ValueError):
+        dim.resultado.texto_memoria()
+
+
+@pytest.mark.parametrize("classe, valores, titulo", [
+    (TelaRampa, RAMPA, "RAMPA"),
+    (TelaEscada, dict(h="3", espelho="17", piso="28", espessura="12", c="2,5", fck="25", rev="1",
+                      bitola="10", bitola_sec="5"), "ESCADA"),
+])
+def test_memoria_rampa_e_escada(classe, valores, titulo):
+    tela = classe()
+    preencher(tela, valores)
+    tela.calcular()
+    texto = tela.resultado.texto_memoria()
+    assert texto.splitlines()[1] == titulo
+    assert "Geometria:" in texto and "Espessura da laje" in texto
+    for l in tela.resultado.linhas:
+        assert l.rotulo in texto
+    assert tela.resultado.memoria.arquivo == f"memoria_{titulo.lower()}.txt"
+
+
+def test_memoria_laje_com_alerta():
+    tela = TelaLaje()
+    preencher(tela, dict(horizontal="4", vertical="5", espessura="8", c="2", ca="50", fck="25",
+                         revestimento="1", acidental="2", bitola="8", bitola_sec="5", limite_flecha="500"))
+    tela.calcular()
+    assert tela.resultado.erro is None
+    texto = tela.resultado.texto_memoria()
+    assert "LAJE MACIÇA" in texto and "Vínculos das bordas:" in texto
+    if any(l.alerta for l in tela.resultado.linhas):
+        assert "(!)" in texto
+
+
+def test_memoria_dimensionamento_formato():
+    from pystruct.export import memoria
+    texto = memoria.memoria_dimensionamento(
+        "Teste", [("Grupo", ""), ("a", "1 cm")], [("Res", "", False), ("b", "2", True)], ["Ref"])
+    assert texto.splitlines()[:3] == ["PYSTRUCT - MEMÓRIA DE CÁLCULO", "TESTE", "=" * memoria.LARGURA]
+    assert "Grupo:" in texto and "  b " in texto and texto.count("(!)") == 2 and "- Ref" in texto
