@@ -39,8 +39,10 @@ def dimensionar(dados: DadosRampa) -> ResultadoRampa:
     carga = (peso_proprio(altura_vertical) + dados.rev) * materiais.GAMA_F
     md = momento_biapoiado(carga, dados.h) + (100 * materiais.GAMA_F * (dados.h / 2) ** 2) / dados.h
 
+    # o peso próprio usa a espessura na vertical (carga por m de projeção horizontal);
+    # a seção resistente é a laje de espessura h, medida perpendicular ao plano, como na escada
     secao = dimensionar_secao(
-        md, altura_vertical, dados.c, dados.fck, dados.ca, dados.espessura, dados.bitola, dados.bitola_sec
+        md, dados.espessura, dados.c, dados.fck, dados.ca, dados.espessura, dados.bitola, dados.bitola_sec
     )
     return ResultadoRampa(
         **vars(secao),

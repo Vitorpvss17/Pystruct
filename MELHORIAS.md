@@ -81,6 +81,7 @@ Mantidos como no código original até você decidir:
 | ✅ | As,mín da escada = 0,15%·100·h (NBR 6118) | `flexao.area_aco_minima_secao`; Gelain eq. 25 (2026-10-22). ρmín passou a seguir a tabela 17.3 (2026-12-07) |
 | ✅ | As,mín padronizado em ρmín·bw·h em todas as estruturas | Decidido em 2026-12-07. Rampa (h = espessura da laje, não a vertical), escada, laje e viga usam `flexao.area_aco_minima_secao(bw, h, fck)`; `flexao.dimensionar` exige `as_min` e o antigo 0,15·d saiu. Validado com Bastos, *Vigas*, 19.7.1 (19×60, C30: 1,71 cm²) e 21.6.1 (25×65, C45: 3,15 cm²) |
 | ✅ | Quando As < As,mín, rampa e escada adotam As,mín | Saiu `ResultadoRampa.armadura_permitida`; a tela mostra a área adotada com "(As,mín)" quando a mínima governa (2026-12-07) |
+| ✅ | `d` da rampa passou a sair de `h` (d = h − c − φ/2), não da espessura na vertical | `calculo/rampa.py`, como na escada (Gelain, Melges). O peso próprio continua com a espessura na vertical, por ser carga por metro de projeção horizontal (2026-12-07) |
 | ❓ | Diâmetro estimado fixo de 1 cm no `d` de rampa e escada | `DIAMETRO_ESTIMADO` |
 | ❓ | Unidade de E e I na viga (não altera esforços com seção constante) | `ui/janela_viga.py`. Passa a importar quando a viga tiver flecha (seção 7) |
 
@@ -145,3 +146,4 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-12-07**: Commit da flecha das lajes e README atualizado. Panorama geral do app: lacunas registradas na seção 7 (cisalhamento, armadura dupla, flecha da viga, ρmín, memória para todas as estruturas).
 - **2026-12-07**: Cisalhamento da viga (Modelo I) no cálculo, na análise (cortantes nos apoios) e na tela, validado com três vigas de Bastos (2024); 180 testes.
 - **2026-12-07**: Armadura mínima padronizada em ρmín·bw·h, com ρmín da tabela 17.3 da NBR 6118 conforme o fck, em rampa, escada, laje e viga. Barras de rampa, escada e viga pelo As adotado e rampa adotando As,mín em vez de recusar; 195 testes.
+- **2026-12-07**: Altura útil da rampa calculada com a espessura da laje, como na escada; 196 testes.

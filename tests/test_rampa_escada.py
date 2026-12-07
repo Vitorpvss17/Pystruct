@@ -26,6 +26,13 @@ def test_rampa_momento():
     assert res.md == pytest.approx(carga * 1.2 ** 2 / 8 + 100 * 1.4 * 0.6 ** 2 / 1.2)
 
 
+def test_rampa_altura_util_sai_da_espessura():
+    res = rampa.dimensionar(dados_rampa())
+    # d = h − c − φ/2, com h medido perpendicular ao plano (não a espessura na vertical)
+    assert res.d == pytest.approx(20 - 2.5 - 0.5)
+    assert res.altura_vertical > 20
+
+
 def test_rampa_horizontal_zero():
     with pytest.raises(ValueError):
         rampa.dimensionar(dados_rampa(h=0))
