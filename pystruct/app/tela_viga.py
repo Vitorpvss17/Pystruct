@@ -132,6 +132,7 @@ class PaginaAnalise:
             horizontal_margin=8,
         )
         self.diagrama = Desenho(240, self._desenhar_diagrama)
+        self.diagrama_v = Desenho(240, self._desenhar_cortantes)
         self.escolha_momento = ft.Dropdown(label="Momento para dimensionar", expand=True)
         self.escolha_cortante = ft.Dropdown(label="Cortante para os estribos", expand=True)
         self.saida = ft.Column(spacing=16)
@@ -187,6 +188,11 @@ class PaginaAnalise:
             return []
         return desenho_viga.diagrama_momentos(self.resultado, largura, altura)
 
+    def _desenhar_cortantes(self, largura: float, altura: float) -> list:
+        if self.resultado is None:
+            return []
+        return desenho_viga.diagrama_cortantes(self.resultado, largura, altura)
+
     def _linhas_tabela(self, res: viga_continua.ResultadoViga) -> list[ft.DataRow]:
         linhas = []
         for k, (v_esq, v_dir) in enumerate(res.cortantes_apoios):
@@ -225,6 +231,7 @@ class PaginaAnalise:
         self.botao_memoria.disabled = False
         self.tabela.rows = self._linhas_tabela(res)
         self.diagrama.atualizar()
+        self.diagrama_v.atualizar()
 
         self.momentos = {}
         for k, m in enumerate(res.momentos_apoio):
@@ -254,6 +261,8 @@ class PaginaAnalise:
             ft.Row([self.tabela], scroll=ft.ScrollMode.AUTO),
             ft.Text("Diagrama de momentos fletores (kN·m)", theme_style=ft.TextThemeStyle.TITLE_SMALL),
             self.diagrama,
+            ft.Text("Diagrama de forças cortantes (kN)", theme_style=ft.TextThemeStyle.TITLE_SMALL),
+            self.diagrama_v,
             ft.Text("Esforços para o dimensionamento", theme_style=ft.TextThemeStyle.TITLE_SMALL),
             ft.Row([self.escolha_momento]),
             ft.Row(

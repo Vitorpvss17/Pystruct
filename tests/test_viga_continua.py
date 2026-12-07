@@ -153,3 +153,26 @@ def test_cortantes_fecham_com_as_reacoes(esq, dir_):
         assert res.cortantes_apoios[0][0] == pytest.approx(-esq[0] * esq[1])
     if dir_:
         assert res.cortantes_apoios[-1][1] == pytest.approx(dir_[0] * dir_[1])
+
+
+def test_diagrama_de_cortantes():
+    res = viga_continua.analisar([10, 20], [4, 5], 1, 1,
+                                 balanco_esq=viga_continua.Balanco(5, 1), balanco_dir=viga_continua.Balanco(8, 1.5))
+    xs, vs = res.diagrama_cortantes()
+    # trechos retos: começa e termina em zero nas pontas dos balanços
+    assert xs[0] == 0 and vs[0] == 0 and vs[-1] == pytest.approx(0)
+    assert xs[-1] == pytest.approx(1 + 4 + 5 + 1.5)
+    # em cada apoio, o salto do diagrama é a reação
+    for k, x in enumerate(res.posicoes_apoios):
+        idx = np.flatnonzero(np.isclose(xs, x))
+        assert len(idx) == 2
+        assert vs[idx[1]] - vs[idx[0]] == pytest.approx(res.reacoes[k])
+        assert (vs[idx[0]], vs[idx[1]]) == pytest.approx(res.cortantes_apoios[k])
+    # dentro do vão, V cai com a carga: dV/dx = −q
+    assert res.cortante_em(1, 2) == pytest.approx(res.cortantes[1] - 20 * 2)
+
+
+def test_diagrama_de_cortantes_sem_balancos():
+    res = viga_continua.analisar([10], [6], 1, 1)
+    xs, vs = res.diagrama_cortantes()
+    assert list(xs) == [0, 6] and vs == pytest.approx([30, -30])

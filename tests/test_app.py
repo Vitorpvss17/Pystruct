@@ -155,6 +155,12 @@ def test_viga_momento_da_analise_vai_para_o_dimensionamento():
     rotulos = textos(analise.diagrama.canvas.shapes)
     assert formatar(esperado.momentos_apoio[1], 2) in rotulos
     assert formatar(esperado.momentos_positivos[0], 2) in rotulos
+    # diagrama de cortantes com os dois lados de cada apoio, inclusive o do balanço
+    rotulos_v = textos(analise.diagrama_v.canvas.shapes)
+    for v_e, v_d in esperado.cortantes_apoios:
+        for v in (v_e, v_d):
+            if v is not None:
+                assert formatar(v, 2) in rotulos_v
 
     # o maior momento em módulo vem pré-selecionado: apoio central de 2 vãos iguais
     assert analise.escolha_momento.value == "Apoio 2 (negativo)"
@@ -350,6 +356,7 @@ def test_viga_secao_estreita_demais():
 
 def test_diagrama_sem_resultado_fica_vazio():
     assert TelaViga().analise.diagrama.canvas.shapes == []
+    assert TelaViga().analise.diagrama_v.canvas.shapes == []
 
 
 def test_esquema_com_balancos_ocupa_a_largura():
