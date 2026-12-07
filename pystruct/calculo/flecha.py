@@ -40,16 +40,20 @@ def momento_fissuracao(fck: float, b: float, h: float, barras_lisas: bool = Fals
     return mr / 2 if barras_lisas else mr
 
 
-def linha_neutra_estadio_ii(as_: float, d: float, b: float, razao_modular: float) -> float:
-    """xII (cm): raiz positiva de x² + 2·αe·As/b·x − 2·αe·As·d/b = 0."""
-    k = razao_modular * as_ / b
-    return -k + math.sqrt(k ** 2 + 2 * k * d)
+def linha_neutra_estadio_ii(
+    as_: float, d: float, b: float, razao_modular: float, as_linha: float = 0.0, d_linha: float = 0.0,
+) -> float:
+    """xII (cm): raiz positiva de x² + 2·αe·(As + A's)/b·x − 2·αe·(As·d + A's·d')/b = 0."""
+    k = razao_modular * (as_ + as_linha) / b
+    return -k + math.sqrt(k ** 2 + 2 * razao_modular * (as_ * d + as_linha * d_linha) / b)
 
 
-def inercia_estadio_ii(as_: float, d: float, b: float, razao_modular: float) -> float:
-    """III (cm⁴) da seção fissurada, com a linha neutra no estádio II."""
-    x = linha_neutra_estadio_ii(as_, d, b, razao_modular)
-    return b * x ** 3 / 3 + razao_modular * as_ * (d - x) ** 2
+def inercia_estadio_ii(
+    as_: float, d: float, b: float, razao_modular: float, as_linha: float = 0.0, d_linha: float = 0.0,
+) -> float:
+    """III (cm⁴) da seção fissurada, com a linha neutra no estádio II e A's opcional."""
+    x = linha_neutra_estadio_ii(as_, d, b, razao_modular, as_linha, d_linha)
+    return b * x ** 3 / 3 + razao_modular * as_ * (d - x) ** 2 + razao_modular * as_linha * (x - d_linha) ** 2
 
 
 def rigidez_equivalente(ecs: float, ic: float, iii: float, mr: float, ma: float) -> float:

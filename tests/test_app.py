@@ -6,7 +6,7 @@ from pystruct.app import desenho_laje, desenho_viga
 from pystruct.app.tela_laje import TelaLaje
 from pystruct.app.tela_laje_inclinada import TelaEscada, TelaRampa
 from pystruct.app.tela_viga import TelaViga
-from pystruct.calculo import cisalhamento, escada, laje, rampa, viga, viga_continua
+from pystruct.calculo import armadura, cisalhamento, escada, flecha_viga, laje, rampa, viga, viga_continua
 from pystruct.formatacao import formatar
 
 RAMPA = dict(v="0,3", h="1,2", espessura="20", c="2,5", ca="50", fck="25", rev="1", bitola="10", bitola_sec="6,3")
@@ -210,6 +210,49 @@ def test_viga_armadura_dupla_na_tela():
     preencher(dim, {**SECAO, "mk": "400"})
     dim.calcular()
     assert linha(dim, "As + A's").alerta
+
+
+def test_viga_flecha_do_vao_vindo_da_analise():
+    tela = TelaViga()
+    analise, dim = tela.analise, tela.dimensionamento
+    analise.adicionar_vao()
+    preencher_vao(analise, 0, "20", "6")
+    preencher_vao(analise, 1, "20", "4")
+    analise.calcular()
+    analise.escolha_momento.value = "Vão 1 (positivo)"
+    analise.enviar_esforcos()
+    assert dim.analise_flecha is not None and dim.analise_flecha[1] == 0
+
+    preencher(dim, {**SECAO, "mk": dim.mk.value})
+    dim.campos_flecha["variavel"].value = "30"
+    dim.campos_flecha["porta_estribo"].value = "1,6"
+    dim.calcular()
+    assert dim.resultado.erro is None
+    d, res = dim.ultimo
+    esperado = flecha_viga.verificar(analise.resultado, 0, flecha_viga.DadosFlechaViga(
+        fck=25, base=20, altura=50, d=res.d, as_tracao=res.distribuicao.n_barras * armadura.area_barra(16),
+        as_comp=1.6, d_linha=res.d_linha, psi2=0.3, fracao_variavel=0.3, idade_carga=1, limite_flecha=250,
+    ))
+    assert any(l.rotulo == "Flecha do vão 1" for l in dim.resultado.linhas)
+    assert linha(dim, "Flecha imediata ai").valor == pytest.approx(esperado.imediata)
+    assert linha(dim, "Flecha total at").valor == pytest.approx(esperado.total)
+
+    # Mk editado à mão: sem vão, sem flecha
+    dim.mk.value = "50"
+    dim._mk_alterado()
+    dim.calcular()
+    assert linha(dim, "Verificação").valor.startswith("dimensione o momento positivo")
+
+
+def test_viga_momento_de_apoio_nao_verifica_flecha():
+    tela = TelaViga()
+    analise = tela.analise
+    analise.adicionar_vao()
+    preencher_vao(analise, 0, "20", "6")
+    preencher_vao(analise, 1, "20", "4")
+    analise.calcular()
+    analise.enviar_esforcos()  # o maior momento é o do apoio 2
+    assert tela.dimensionamento.analise_flecha is None
 
 
 def test_viga_estribos_iguais_ao_back_end():

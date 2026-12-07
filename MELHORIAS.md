@@ -83,7 +83,7 @@ Mantidos como no código original até você decidir:
 | ✅ | Quando As < As,mín, rampa e escada adotam As,mín | Saiu `ResultadoRampa.armadura_permitida`; a tela mostra a área adotada com "(As,mín)" quando a mínima governa (2026-12-07) |
 | ✅ | `d` da rampa passou a sair de `h` (d = h − c − φ/2), não da espessura na vertical | `calculo/rampa.py`, como na escada (Gelain, Melges). O peso próprio continua com a espessura na vertical, por ser carga por metro de projeção horizontal (2026-12-07) |
 | ❓ | Diâmetro estimado fixo de 1 cm no `d` de rampa e escada | `DIAMETRO_ESTIMADO` |
-| ❓ | Unidade de E e I na viga (não altera esforços com seção constante) | `ui/janela_viga.py`. Passa a importar quando a viga tiver flecha (seção 7) |
+| ✅ | Unidade de E e I na viga | Com seção constante, E·I da análise não altera os esforços; a flecha não usa esse E·I, e sim o (EI)eq de Branson calculado com a seção dimensionada (2026-12-07) |
 
 ## 7. Lacunas levantadas no panorama de 2026-12-07
 
@@ -100,7 +100,9 @@ Ordem sugerida: fechar As,mín/ρmín (seção 5 e 6) → cisalhamento → armad
 | ✅ | Armadura dupla (x/d > 0,45) | `flexao.armadura_dupla` (NBR 6118, 14.6.4.3): concreto no limite x = 0,45d (Mlim), M2 = Md − Mlim pelo binário A's/As2 com braço d − d'; σ's = Es·ε's ≤ fyd, com ε's = 0,0035·(x − d')/x. Só a viga usa (`d_linha` = c + φt + φl/2); rampa, escada e laje continuam só marcando "não permitida". Tela: Mlim, d', σ's, A's e barras comprimidas (mesma bitola); alerta se As + A's > 4% Ac. Validado por equilíbrio de forças e momentos e por cálculo à mão (Md = 250 kN·m, 20×45 útil, C25: As = 15,15 cm², A's = 3,84 cm²) (2026-12-07) |
 | ✅ | Armadura dupla validada com a bibliografia | `tests/test_bibliografia.py`: Bastos, *Flexão Normal Simples* 8.3, 1º exemplo (equações teóricas: M1d, A's e As exatos) e 2º exemplo (resolvido com Kc,lim = 1,9 tabelado: As total a 1%; A's fica ~10% maior em Bastos porque sai só de Md − M1d); Carvalho e Figueiredo, 3.7.6, exemplo 7 (Mlim, As e A's exatos) (2026-12-07) |
 | ❓ | Limites da armadura dupla | Válida até C50 (x/d ≤ 0,45, 0,8x e 0,85fcd fixos). `d` não considera várias camadas de As (já era assim) e o script do AutoCAD ainda não desenha A's |
-| ⬜ | Flecha da viga | Reaproveitar `calculo/flecha.py` |
+| ✅ | Flecha da viga | `calculo/flecha_viga.py`: por vão, com a combinação quase permanente (g + ψ2·q; a parcela variável entra como % da carga, a mesma em todos os vãos, e os esforços da análise são escalados por 1 − (1 − ψ2)·fração). Ma = momento positivo do vão, Branson com As das barras adotadas e A's (armadura dupla ou porta-estribo) no estádio II, flecha imediata pela linha elástica exata do vão (carga + momentos dos apoios), αf com ρ'. `flecha.inercia_estadio_ii` passou a aceitar A's. Tela: seção "Flecha", verificada quando Mk vem do momento positivo de um vão da análise. Validado com Bastos, *Vigas* (2024): 16.12 (biapoiada: ai = 1,57, at = 3,64 cm) e 19.8 (VS1 tramo 1: xII, III, (EI)eq e ai = 0,62 cm do Ftool). Testado no navegador (2026-12-07) |
+| ❓ | Ma da flecha: quase permanente na viga, rara na laje | A viga segue Bastos, *Vigas* (2024), que usa Md,serv quase permanente; a laje segue Bastos, *Lajes* (2005), que usa a combinação rara. A NBR 6118 (17.3.2.1.1) pede Ma na combinação usada na verificação; vale padronizar |
+| ❓ | Flecha da viga: balanços e redistribuição | Balanços não têm flecha calculada (dependem da rotação do apoio). A análise não faz a redistribuição de momentos que Bastos aplica na VS1 |
 | ✅ | ρmín pela tabela 17.3 da NBR 6118 | `flexao.TAXAS_MINIMAS` (C20 a C90, copiada da tabela A-2 de Bastos, *Vigas*), interpolada entre classes; 0,15% abaixo de C20; erro acima de C90. A tabela pressupõe CA-50 e d/h = 0,8 (2026-12-07) |
 | ⬜ | Memória de cálculo para todas as estruturas | Hoje só a viga contínua exporta memória (`export/memoria.py`) |
 | ⬜ | Validação de rampa e de viga contínua com apoios simples | Sem exemplo resolvido na bibliografia atual (seção 2) |
@@ -154,3 +156,4 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-12-07**: Armadura dupla na viga (x limitado a 0,45d, binário A's/As2, verificação de As + A's ≤ 4% Ac); 205 testes.
 - **2026-12-07**: Bibliografia nova: Bastos, *Flexão Normal Simples* (2 versões) e *Força Cortante*; Carvalho e Figueiredo, *Cálculo e detalhamento* (4. ed.); Pinheiro, *Fundamentos do concreto* (2007). Armadura dupla validada com Bastos e Carvalho; Pinheiro confirma que as tabelas de lajes vêm da mesma origem; 209 testes.
 - **2026-12-07**: Modelo de Cálculo II (θ de 30° a 45°) e redução do cortante junto aos apoios, validados com Bastos, *Força Cortante* (2023); 226 testes.
+- **2026-12-07**: Flecha da viga por vão (quase permanente, Branson com A's, linha elástica exata), validada com Bastos, *Vigas* 16.12 e 19.8; 241 testes.

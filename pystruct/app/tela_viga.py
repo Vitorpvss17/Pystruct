@@ -6,13 +6,14 @@ from dataclasses import fields
 
 import flet as ft
 
-from ..calculo import cisalhamento, viga, viga_continua
+from ..calculo import armadura, cisalhamento, flecha, flecha_viga, viga, viga_continua
 from ..export import autocad, memoria
 from ..formatacao import formatar
 from . import desenho_viga
 from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, ler_campos, linha_erro, salvar_texto,
                           secao)
 from .desenho import Desenho
+from .tela_laje import NOMES_AGREGADO
 
 # q e L lado a lado em qualquer largura de tela
 COLUNAS_PAR = {"xs": 6}
@@ -296,6 +297,13 @@ ESTRIBOS = [
     Entrada("ramos", "Ramos do estribo", padrao="2"),
 ]
 NOMES_MODELO = {"1": "Modelo I (45°)", "2": "Modelo II (30° a 45°)"}
+FLECHA = [
+    Entrada("psi2", "ψ2 (quase permanente)", "", "0,3"),
+    Entrada("variavel", "Parcela variável da carga", "%", "0"),
+    Entrada("idade_carga", "Idade ao receber a carga", "meses", "1"),
+    Entrada("limite_flecha", "Flecha máxima: vão /", "", "250"),
+    Entrada("porta_estribo", "A's porta-estribo (sem armadura dupla)", "cm²", "0"),
+]
 CAMPOS_FLEXAO = {campo.name for campo in fields(viga.DadosSecaoViga)}
 
 
@@ -305,6 +313,8 @@ class PaginaDimensionamento:
     def __init__(self):
         self.campos: dict[str, CampoNumero] = {}
         self.ultimo: tuple[viga.DadosSecaoViga, viga.ResultadoSecaoViga] | None = None
+        # vão da análise cujo momento positivo está em Mk: só então a flecha é verificada
+        self.analise_flecha: tuple[viga_continua.ResultadoViga, int] | None = None
         self.resultado = CartaoResultado()
 
         self.mk = CampoNumero(Entrada("mk", "Mk - em módulo", "kN·m"))
@@ -328,6 +338,11 @@ class PaginaDimensionamento:
         }
         self._modelo_alterado()
         self._reducao_alterada()
+        self.campos_flecha = {e.nome: CampoNumero(e) for e in FLECHA}
+        self.agregado = ft.Dropdown(
+            label="Agregado graúdo", value="granito", col=COLUNAS_CAMPO,
+            options=[ft.DropdownOption(key=k, text=nome) for k, nome in NOMES_AGREGADO.items()],
+        )
         self.botao_autocad = ft.OutlinedButton(
             "Script do AutoCAD", icon=ft.Icons.ARCHITECTURE, on_click=self.gerar_autocad, disabled=True,
         )
@@ -339,6 +354,8 @@ class PaginaDimensionamento:
                 secao("Armadura", self._criar_campos(ARMADURA)),
                 secao("Força cortante", [*self._criar_campos(ESTRIBOS), self.modelo, self.theta,
                                          self.chave_reducao, *self.reducao.values()]),
+                secao("Flecha (momento positivo de um vão da análise)",
+                      [*self.campos_flecha.values(), self.agregado]),
                 ft.Row(
                     [ft.FilledButton("Calcular", icon=ft.Icons.CALCULATE, on_click=self.calcular), self.botao_autocad],
                     wrap=True,
@@ -365,6 +382,7 @@ class PaginaDimensionamento:
     def _mk_alterado(self, _=None) -> None:
         self.mk.error = None
         self.mk.helper = None
+        self.analise_flecha = None  # Mk digitado à mão não tem vão para a flecha
 
     def _vk_alterado(self, _=None) -> None:
         self.vk.error = None
@@ -379,9 +397,18 @@ class PaginaDimensionamento:
             campo.disabled = not self.chave_reducao.value
             campo.error = None
 
-    def usar_esforcos(self, momento: Esforco, cortante: Esforco | None = None, q: float | None = None) -> None:
-        """Preenche Mk (e Vk e a carga q da redução) com os esforços vindos da análise da viga."""
+    def usar_esforcos(
+        self, momento: Esforco, cortante: Esforco | None = None, q: float | None = None,
+        analise: viga_continua.ResultadoViga | None = None,
+    ) -> None:
+        """Preenche Mk (e Vk e a carga q da redução) com os esforços vindos da análise da viga.
+
+        Com a análise e um momento positivo de vão ("Vão k (positivo)"), a flecha desse vão é verificada.
+        """
         origem, valor = momento
+        self.analise_flecha = None
+        if analise is not None and origem.startswith("Vão ") and origem.endswith("(positivo)"):
+            self.analise_flecha = (analise, int(origem.split()[1]) - 1)
         self.mk.value = formatar(abs(valor))
         self.mk.error = None
         self.mk.helper = f"da análise: {origem.split(' (')[0]}"
@@ -401,7 +428,8 @@ class PaginaDimensionamento:
         modelo = int(self.modelo.value or 1)
         theta = ler_campos({"theta": self.theta}) if vk and modelo == 2 else {}
         reducao = ler_campos(self.reducao) if vk and self.chave_reducao.value else {}
-        if valores is None or None in (vk, theta, reducao):
+        flecha_lida = ler_campos(self.campos_flecha) if self.analise_flecha else {}
+        if valores is None or None in (vk, theta, reducao, flecha_lida):
             self._falhou("Corrija os campos marcados.")
             return
         try:
@@ -412,6 +440,7 @@ class PaginaDimensionamento:
                 modelo=modelo, theta=theta.get("theta", 45.0),
                 reducao=cisalhamento.reducao_apoio(reducao["q"], reducao["largura"], res.d) if reducao else 0.0,
             ) if vk else None
+            res_flecha = self._flecha(dados, res, flecha_lida) if flecha_lida else None
         except (ValueError, ZeroDivisionError) as erro:
             self._falhou(str(erro))
             return
@@ -437,7 +466,43 @@ class PaginaDimensionamento:
             Linha("Barras na última camada", str(dist.barras_ultima_camada)),
             Linha(self._titulo_cortante(estribos), ""),
             *self._linhas_estribos(dados, valores, estribos),
+            *self._linhas_flecha(res_flecha),
         ])
+
+    def _flecha(
+        self, dados: viga.DadosSecaoViga, res: viga.ResultadoSecaoViga, lidos: dict[str, float],
+    ) -> flecha_viga.ResultadoFlechaViga:
+        analise, vao = self.analise_flecha
+        area = armadura.area_barra(dados.bitola)
+        as_comp = res.n_barras_comp * area if res.flexao.armadura_dupla else lidos["porta_estribo"]
+        return flecha_viga.verificar(analise, vao, flecha_viga.DadosFlechaViga(
+            fck=dados.fck, base=dados.base, altura=dados.altura, d=res.d,
+            as_tracao=res.distribuicao.n_barras * area, as_comp=as_comp, d_linha=res.d_linha, ca=dados.ca,
+            alfa_agregado=flecha.AGREGADOS[self.agregado.value], psi2=lidos["psi2"],
+            fracao_variavel=lidos["variavel"] / 100, idade_carga=lidos["idade_carga"],
+            limite_flecha=lidos["limite_flecha"],
+        ))
+
+    def _linhas_flecha(self, f: flecha_viga.ResultadoFlechaViga | None) -> list[Linha]:
+        if f is None:
+            return [Linha("Flecha", ""), Linha("Verificação", "dimensione o momento positivo de um vão da análise")]
+        vao = self.analise_flecha[1] + 1
+        linhas = [
+            Linha(f"Flecha do vão {vao}", ""),
+            Linha("Ma (quase permanente) / Mr", f"{formatar(f.ma, 2)} / {formatar(f.mr, 2)} kN·m"),
+            Linha("Estádio", "II (fissurada, Branson)" if f.fissurada else "I (sem fissuras)"),
+            Linha("(EI)eq", f"{f.rigidez:,.0f} kN·cm²".replace(",", ".")),
+            Linha("Carga quase permanente", f.p_qp, "kN/m", casas=2),
+            Linha("Flecha imediata ai", f.imediata, "cm", casas=2),
+            Linha("Posição da flecha máxima", f.posicao, "m", casas=2),
+            Linha("αf (flecha diferida)", f.fator_diferida, casas=3),
+            Linha("Flecha total at", f.total, "cm", casas=2, alerta=not f.atende),
+            Linha("Flecha máxima", f.limite, "cm", casas=2),
+        ]
+        if not f.atende:
+            linhas.append(Linha("Atenção", "flecha acima do limite: aumente a altura ou use contraflecha", alerta=True))
+        linhas += [Linha("Aviso", aviso, alerta=True) for aviso in f.avisos]
+        return linhas
 
     @staticmethod
     def _linhas_armadura_dupla(dados: viga.DadosSecaoViga, res: viga.ResultadoSecaoViga) -> list[Linha]:
@@ -529,6 +594,6 @@ class TelaViga:
         )
 
     def dimensionar_esforcos(self, momento: Esforco, cortante: Esforco | None, q: float | None = None) -> None:
-        self.dimensionamento.usar_esforcos(momento, cortante, q)
+        self.dimensionamento.usar_esforcos(momento, cortante, q, self.analise.resultado)
         self.abas.selected_index = 1
 
