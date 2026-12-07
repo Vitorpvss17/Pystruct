@@ -94,3 +94,75 @@ def test_mais_ramos_aumentam_o_espacamento():
 def test_entradas_invalidas(args):
     with pytest.raises(ValueError):
         cisalhamento.dimensionar(*args)
+
+
+# Bastos, Dimensionamento de Vigas de Concreto Armado à Força Cortante (UNESP, 2023)
+# (fonte, Vk kN, bw, d, modelo, θ, VRd2, Vc, Asw cm²/m, Asw,mín cm²/m)
+CASOS_CORTANTE = [
+    ("5.15.1.1 (p. 42): Modelo I", 109.3, 14, 46, 1, 45, 279.5, 49.6, 5.73, 1.44),
+    ("5.15.1.2 (p. 43-45): Modelo II, θ = 30°", 109.3, 14, 46, 2, 30, 242.0, 22.9, 4.17, 1.44),
+    ("5.16.1.1 (p. 51): Modelo I, apoio A", 165.8, 25, 80, 1, 45, 867.9, 153.9, 2.49, 2.56),
+    ("5.16.1.1 (p. 51): Modelo I, apoio B", 187.2, 25, 80, 1, 45, 867.9, 153.9, 3.45, 2.56),
+    ("5.16.3.2 (p. 51-53): Modelo II, θ = 30°, apoio A", 165.8, 25, 80, 2, 30, 751.6, 133.8, 1.81, 2.56),
+    ("5.16.3.2 (p. 53): Modelo II, θ = 30°, apoio B", 187.2, 25, 80, 2, 30, 751.6, 126.0, 2.51, 2.56),
+    ("5.16.3.3 (p. 53-55): Modelo II, θ = 45°, apoio A", 165.8, 25, 80, 2, 45, 867.9, 137.0, 3.04, 2.56),
+    ("5.16.3.3 (p. 55): Modelo II, θ = 45°, apoio B", 187.2, 25, 80, 2, 45, 867.9, 130.6, 4.20, 2.56),
+]
+
+
+@pytest.mark.parametrize(
+    "vk, bw, d, modelo, theta, vrd2, vc, asw, asw_min",
+    [caso[1:] for caso in CASOS_CORTANTE],
+    ids=[caso[0] for caso in CASOS_CORTANTE],
+)
+def test_exemplos_de_bastos_forca_cortante(vk, bw, d, modelo, theta, vrd2, vc, asw, asw_min):
+    res = cisalhamento.dimensionar(vk, 25, bw, d, 50, 0.5, 2, 2.5, modelo=modelo, theta=theta)
+    assert res.vrd2 == pytest.approx(vrd2, rel=0.002)
+    assert res.vc == pytest.approx(vc, rel=0.005)
+    assert res.asw == pytest.approx(asw, rel=0.005)
+    assert res.asw_min == pytest.approx(asw_min, rel=0.005)
+    assert res.armadura_minima == (asw < asw_min)
+
+
+def test_modelo_i_e_o_modelo_ii_a_45_graus_sem_reducao_de_vc():
+    um = cisalhamento.dimensionar(187.2, 25, 25, 80, 50, 0.5, 2, 2.5, modelo=1)
+    dois = cisalhamento.dimensionar(187.2, 25, 25, 80, 50, 0.5, 2, 2.5, modelo=2, theta=45)
+    assert dois.vrd2 == pytest.approx(um.vrd2)
+    assert dois.vc < um.vc and dois.asw > um.asw
+
+
+def test_vsd_min_do_modelo_ii_e_o_ponto_onde_asw_iguala_o_minimo():
+    # Bastos (5.15.2.2, p. 46) compara com Vc1(VSd da seção) + Vsw,mín = 67,5 kN; aqui VSd,mín é o
+    # ponto exato em que a armadura calculada iguala a mínima (85,2 kN), mais longo no diagrama
+    res = cisalhamento.dimensionar(109.3, 25, 14, 46, 50, 0.5, 2, 2.0, modelo=2, theta=30)
+    assert res.vsd_min == pytest.approx(85.2, abs=0.1)
+    no_limite = cisalhamento.dimensionar(res.vsd_min / 1.4, 25, 14, 46, 50, 0.5, 2, 2.0, modelo=2, theta=30)
+    assert no_limite.asw == pytest.approx(no_limite.asw_min)
+
+
+def test_vc1_e_vc0_abaixo_de_vc0():
+    res = cisalhamento.dimensionar(20, 25, 14, 46, 50, 0.5, 2, 2.0, modelo=2, theta=30)
+    assert res.vsd < res.vc0 and res.vc == pytest.approx(res.vc0) and res.asw == 0
+
+
+def test_reducao_junto_ao_apoio():
+    # Bastos, 5.15: q = 43,7 kN/m, d = 46; apoio de 20 cm: V cai q·(10 + 23) cm = 14,42 kN
+    red = cisalhamento.reducao_apoio(43.7, 20, 46)
+    assert red == pytest.approx(43.7 * 0.33)
+    cheio = cisalhamento.dimensionar(109.3, 25, 14, 46, 50, 0.5, 2, 2.0)
+    reduzido = cisalhamento.dimensionar(109.3, 25, 14, 46, 50, 0.5, 2, 2.0, reducao=red)
+    assert reduzido.reduzido and reduzido.vsd_armadura == pytest.approx(1.4 * (109.3 - red))
+    assert reduzido.asw < cheio.asw
+    # bielas e espaçamentos continuam com o cortante cheio
+    assert reduzido.vsd == cheio.vsd and reduzido.s_max == cheio.s_max
+
+
+@pytest.mark.parametrize("kwargs", [dict(modelo=3), dict(modelo=2, theta=25), dict(modelo=2, theta=50)])
+def test_modelo_e_theta_invalidos(kwargs):
+    with pytest.raises(ValueError):
+        cisalhamento.dimensionar(100, 25, 20, 45, 50, 0.5, 2, 2.5, **kwargs)
+
+
+def test_reducao_negativa():
+    with pytest.raises(ValueError):
+        cisalhamento.reducao_apoio(-1, 20, 45)

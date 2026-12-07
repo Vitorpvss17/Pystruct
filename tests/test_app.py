@@ -171,6 +171,7 @@ def test_viga_momento_da_analise_vai_para_o_dimensionamento():
     assert "Apoio 2" in dim.mk.helper
     assert dim.vk.valor() == pytest.approx(abs(v_esq), abs=1e-3)
     assert dim.vk.helper == "da análise: Apoio 2, à esquerda"
+    assert dim.reducao["q"].value == formatar(10)  # carga do vão 1, à esquerda do apoio 2
     assert tela.abas.selected_index == 1
 
     # editar Mk à mão apaga a indicação de origem
@@ -228,6 +229,44 @@ def test_viga_estribos_iguais_ao_back_end():
     assert linha(dim, "Asw/s calculada").valor == pytest.approx(esperado.asw)
     assert linha(dim, "Estribos").valor == f"2 ramos φ 5,0 mm c/ {esperado.espacamento:.0f} cm"
     assert not linha(dim, "VRd2 - bielas").alerta
+
+
+def test_viga_estribos_modelo_ii_e_reducao():
+    dim = TelaViga().dimensionamento
+    preencher(dim, SECAO)
+    dim.vk.value = "120"
+    assert dim.theta.disabled and all(c.disabled for c in dim.reducao.values())
+
+    dim.modelo.value = "2"
+    dim._modelo_alterado()
+    assert not dim.theta.disabled
+    dim.theta.value = "30"
+    dim.calcular()
+    d = viga.dimensionar(viga.DadosSecaoViga(mk=80, fck=25, altura=50, base=20, c=2.5, fil=1.6,
+                                             fit=0.5, ca=50, bitola=16)).d
+    esperado = cisalhamento.dimensionar(120, 25, 20, d, 50, 0.5, 2, 2.5, modelo=2, theta=30)
+    assert dim.resultado.erro is None
+    assert any(l.rotulo == "Força cortante (Modelo II, θ = 30,0°)" for l in dim.resultado.linhas)
+    assert linha(dim, "Vc1").valor == pytest.approx(esperado.vc)
+    assert linha(dim, "Asw/s calculada").valor == pytest.approx(esperado.asw)
+
+    dim.chave_reducao.value = True
+    dim._reducao_alterada()
+    dim.reducao["largura"].value = "20"
+    dim.reducao["q"].value = "30"
+    dim.calcular()
+    reduzido = cisalhamento.dimensionar(120, 25, 20, d, 50, 0.5, 2, 2.5, modelo=2, theta=30,
+                                        reducao=cisalhamento.reducao_apoio(30, 20, d))
+    assert linha(dim, "VSd").valor == pytest.approx(168)
+    assert linha(dim, "VSd reduzido (armadura)").valor == pytest.approx(reduzido.vsd_armadura)
+    assert linha(dim, "Asw/s calculada").valor == pytest.approx(reduzido.asw)
+
+    dim.theta.value = "25"
+    dim.calcular()
+    assert "θ" in dim.resultado.erro
+    dim.reducao["q"].value = ""
+    dim.calcular()
+    assert dim.resultado.erro == "Corrija os campos marcados." and dim.reducao["q"].error
 
 
 def test_viga_bielas_esmagadas_e_vk_invalido():

@@ -10,7 +10,7 @@ from ..calculo import cisalhamento, viga, viga_continua
 from ..export import autocad, memoria
 from ..formatacao import formatar
 from . import desenho_viga
-from .componentes import (CampoNumero, CartaoResultado, Entrada, Linha, ler_campos, linha_erro, salvar_texto,
+from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, ler_campos, linha_erro, salvar_texto,
                           secao)
 from .desenho import Desenho
 
@@ -77,13 +77,14 @@ class CamposBalanco:
 class PaginaAnalise:
     """Análise da viga contínua: vãos, cargas, esforços e diagrama."""
 
-    def __init__(self, ao_escolher: Callable[[Esforco, Esforco | None], None]):
+    def __init__(self, ao_escolher: Callable[[Esforco, Esforco | None, float | None], None]):
         self.ao_escolher = ao_escolher
         self.vaos: list[dict[str, CampoNumero]] = []
         self.resultado: viga_continua.ResultadoViga | None = None
         self.erro: str | None = None
         self.momentos: dict[str, float] = {}
         self.cortantes: dict[str, float] = {}
+        self.cargas_cortantes: dict[str, float] = {}  # q do trecho de cada cortante, para a redução
 
         self.bal_esq = CamposBalanco("esquerdo", self.atualizar_esquema)
         self.bal_dir = CamposBalanco("direito", self.atualizar_esquema)
@@ -235,11 +236,14 @@ class PaginaAnalise:
         ]
         self.escolha_momento.value = max(self.momentos, key=lambda rotulo: abs(self.momentos[rotulo]))
 
-        self.cortantes = {}
+        self.cortantes, self.cargas_cortantes = {}, {}
+        q_trechos = [res.balanco_esq.q if res.balanco_esq else 0.0, *res.q,
+                     res.balanco_dir.q if res.balanco_dir else 0.0]
         for k, (v_esq, v_dir) in enumerate(res.cortantes_apoios):
-            for lado, v in (("à esquerda", v_esq), ("à direita", v_dir)):
+            for lado, v, q in (("à esquerda", v_esq, q_trechos[k]), ("à direita", v_dir, q_trechos[k + 1])):
                 if v is not None:
                     self.cortantes[f"Apoio {k + 1}, {lado}"] = v
+                    self.cargas_cortantes[f"Apoio {k + 1}, {lado}"] = q
         self.escolha_cortante.options = [
             ft.DropdownOption(key=rotulo, text=f"{rotulo}: {formatar(abs(v))} kN") for rotulo, v in self.cortantes.items()
         ]
@@ -262,8 +266,11 @@ class PaginaAnalise:
         """Leva o momento e o cortante escolhidos para a aba de dimensionamento."""
         rotulo_m, rotulo_v = self.escolha_momento.value, self.escolha_cortante.value
         if rotulo_m in self.momentos:
-            cortante = (rotulo_v, self.cortantes[rotulo_v]) if rotulo_v in self.cortantes else None
-            self.ao_escolher((rotulo_m, self.momentos[rotulo_m]), cortante)
+            if rotulo_v in self.cortantes:
+                cortante, q = (rotulo_v, self.cortantes[rotulo_v]), self.cargas_cortantes[rotulo_v]
+            else:
+                cortante, q = None, None
+            self.ao_escolher((rotulo_m, self.momentos[rotulo_m]), cortante, q)
 
     async def salvar_memoria(self, _=None) -> None:
         if self.resultado is not None:
@@ -278,14 +285,17 @@ DADOS_SECAO = [
 MATERIAIS = [
     Entrada("fck", "fck", "MPa"),
     Entrada("ca", "Aço CA", "kgf/mm²", "50"),
-    Entrada("ca_estribo", "Aço do estribo CA", "kgf/mm²", "50"),
 ]
 ARMADURA = [
     Entrada("fil", "φl - diâmetro longitudinal", "cm"),
     Entrada("fit", "φt - diâmetro do estribo", "cm"),
     Entrada("bitola", "Bitola das barras", "mm"),
+]
+ESTRIBOS = [
+    Entrada("ca_estribo", "Aço do estribo CA", "kgf/mm²", "50"),
     Entrada("ramos", "Ramos do estribo", padrao="2"),
 ]
+NOMES_MODELO = {"1": "Modelo I (45°)", "2": "Modelo II (30° a 45°)"}
 CAMPOS_FLEXAO = {campo.name for campo in fields(viga.DadosSecaoViga)}
 
 
@@ -303,6 +313,21 @@ class PaginaDimensionamento:
         # Vk é opcional: vazio, os estribos não são dimensionados
         self.vk = CampoNumero(Entrada("vk", "Vk - em módulo (opcional)", "kN"))
         self.vk.on_change = self._vk_alterado
+        self.modelo = ft.Dropdown(
+            label="Modelo de cálculo", value="1", col=COLUNAS_CAMPO, on_select=self._modelo_alterado,
+            options=[ft.DropdownOption(key=k, text=nome) for k, nome in NOMES_MODELO.items()],
+        )
+        self.theta = CampoNumero(Entrada("theta", "θ - inclinação das bielas", "°", "30"))
+        self.chave_reducao = ft.Switch(
+            label="Reduzir o cortante a d/2 da face do apoio (carga distribuída, apoio direto)",
+            value=False, on_change=self._reducao_alterada, col=12,
+        )
+        self.reducao = {
+            "largura": CampoNumero(Entrada("largura", "t - largura do apoio", "cm")),
+            "q": CampoNumero(Entrada("q", "q junto ao apoio", "kN/m")),
+        }
+        self._modelo_alterado()
+        self._reducao_alterada()
         self.botao_autocad = ft.OutlinedButton(
             "Script do AutoCAD", icon=ft.Icons.ARCHITECTURE, on_click=self.gerar_autocad, disabled=True,
         )
@@ -312,6 +337,8 @@ class PaginaDimensionamento:
                 secao("Seção", self._criar_campos(DADOS_SECAO)),
                 secao("Materiais", self._criar_campos(MATERIAIS)),
                 secao("Armadura", self._criar_campos(ARMADURA)),
+                secao("Força cortante", [*self._criar_campos(ESTRIBOS), self.modelo, self.theta,
+                                         self.chave_reducao, *self.reducao.values()]),
                 ft.Row(
                     [ft.FilledButton("Calcular", icon=ft.Icons.CALCULATE, on_click=self.calcular), self.botao_autocad],
                     wrap=True,
@@ -343,8 +370,17 @@ class PaginaDimensionamento:
         self.vk.error = None
         self.vk.helper = None
 
-    def usar_esforcos(self, momento: Esforco, cortante: Esforco | None = None) -> None:
-        """Preenche Mk (e Vk) com os esforços vindos da análise da viga."""
+    def _modelo_alterado(self, _=None) -> None:
+        self.theta.disabled = self.modelo.value != "2"
+        self.theta.error = None
+
+    def _reducao_alterada(self, _=None) -> None:
+        for campo in self.reducao.values():
+            campo.disabled = not self.chave_reducao.value
+            campo.error = None
+
+    def usar_esforcos(self, momento: Esforco, cortante: Esforco | None = None, q: float | None = None) -> None:
+        """Preenche Mk (e Vk e a carga q da redução) com os esforços vindos da análise da viga."""
         origem, valor = momento
         self.mk.value = formatar(abs(valor))
         self.mk.error = None
@@ -354,12 +390,18 @@ class PaginaDimensionamento:
             self.vk.value = formatar(abs(valor))
             self.vk.error = None
             self.vk.helper = f"da análise: {origem}"
+        if q is not None:
+            self.reducao["q"].value = formatar(q)
+            self.reducao["q"].error = None
 
     def calcular(self, _=None) -> None:
         valores = ler_campos(self.campos)
         vk_digitado = bool((self.vk.value or "").strip())
         vk = ler_campos({"vk": self.vk}) if vk_digitado else {}
-        if valores is None or vk is None:
+        modelo = int(self.modelo.value or 1)
+        theta = ler_campos({"theta": self.theta}) if vk and modelo == 2 else {}
+        reducao = ler_campos(self.reducao) if vk and self.chave_reducao.value else {}
+        if valores is None or None in (vk, theta, reducao):
             self._falhou("Corrija os campos marcados.")
             return
         try:
@@ -367,6 +409,8 @@ class PaginaDimensionamento:
             res = viga.dimensionar(dados)
             estribos = cisalhamento.dimensionar(
                 vk["vk"], dados.fck, dados.base, res.d, valores["ca_estribo"], dados.fit, valores["ramos"], dados.c,
+                modelo=modelo, theta=theta.get("theta", 45.0),
+                reducao=cisalhamento.reducao_apoio(reducao["q"], reducao["largura"], res.d) if reducao else 0.0,
             ) if vk else None
         except (ValueError, ZeroDivisionError) as erro:
             self._falhou(str(erro))
@@ -391,7 +435,7 @@ class PaginaDimensionamento:
             Linha("Barras em cada camada", str(dist.barras_por_camada)),
             Linha("Nº de camadas", str(dist.n_camadas)),
             Linha("Barras na última camada", str(dist.barras_ultima_camada)),
-            Linha("Força cortante (Modelo I)", ""),
+            Linha(self._titulo_cortante(estribos), ""),
             *self._linhas_estribos(dados, valores, estribos),
         ])
 
@@ -413,6 +457,12 @@ class PaginaDimensionamento:
         return linhas
 
     @staticmethod
+    def _titulo_cortante(est: cisalhamento.ResultadoCisalhamento | None) -> str:
+        if est is None or est.modelo == 1:
+            return "Força cortante (Modelo I)"
+        return f"Força cortante (Modelo II, θ = {formatar(est.theta, 1)}°)"
+
+    @staticmethod
     def _linhas_estribos(
         dados: viga.DadosSecaoViga, valores: dict[str, float], est: cisalhamento.ResultadoCisalhamento | None,
     ) -> list[Linha]:
@@ -425,7 +475,10 @@ class PaginaDimensionamento:
         ]
         if not est.bielas_ok:
             return linhas + [Linha("Estribos", "aumente a seção ou o fck", alerta=True)]
+        if est.reduzido:
+            linhas.append(Linha("VSd reduzido (armadura)", est.vsd_armadura, "kN"))
         linhas += [
+            Linha("Vc0" if est.modelo == 1 else "Vc1", est.vc, "kN"),
             Linha("VSd,mín", est.vsd_min, "kN"),
             Linha("Asw/s calculada", est.asw, "cm²/m"),
             Linha("Asw/s mínima", est.asw_min, "cm²/m"),
@@ -475,7 +528,7 @@ class TelaViga:
             expand=True,
         )
 
-    def dimensionar_esforcos(self, momento: Esforco, cortante: Esforco | None) -> None:
-        self.dimensionamento.usar_esforcos(momento, cortante)
+    def dimensionar_esforcos(self, momento: Esforco, cortante: Esforco | None, q: float | None = None) -> None:
+        self.dimensionamento.usar_esforcos(momento, cortante, q)
         self.abas.selected_index = 1
 
