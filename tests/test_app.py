@@ -195,6 +195,22 @@ def test_viga_dimensionamento_igual_ao_back_end():
     assert linha(dim, "Número de barras").valor.startswith(str(esperado.distribuicao.n_barras))
 
 
+def test_viga_armadura_dupla_na_tela():
+    dim = TelaViga().dimensionamento
+    preencher(dim, {**SECAO, "mk": "180"})
+    dim.calcular()
+    assert dim.resultado.erro is None
+    esperado = viga.dimensionar(viga.DadosSecaoViga(mk=180, fck=25, altura=50, base=20, c=2.5, fil=1.6,
+                                                    fit=0.5, ca=50, bitola=16))
+    assert not linha(dim, "x/d").alerta
+    assert linha(dim, "Área de aço comprimida A's").valor == pytest.approx(esperado.flexao.as_comp)
+    assert linha(dim, "Barras comprimidas").valor == f"{esperado.n_barras_comp} φ 16,0 mm"
+
+    preencher(dim, {**SECAO, "mk": "400"})
+    dim.calcular()
+    assert linha(dim, "As + A's").alerta
+
+
 def test_viga_estribos_iguais_ao_back_end():
     dim = TelaViga().dimensionamento
     preencher(dim, SECAO)

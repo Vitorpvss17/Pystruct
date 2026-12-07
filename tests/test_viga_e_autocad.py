@@ -56,3 +56,19 @@ def test_barras_da_viga_respeitam_as_min():
     res = viga.dimensionar(dados)
     assert res.flexao.as_calc < res.flexao.as_min == pytest.approx(0.0015 * 25 * 60)
     assert res.distribuicao.n_barras * armadura.area_barra(10) >= res.flexao.as_min
+
+
+def test_viga_com_armadura_dupla():
+    dados = viga.DadosSecaoViga(mk=180, fck=25, altura=50, base=20, c=2.5, fil=1.6, fit=0.5, ca=50, bitola=16)
+    res = viga.dimensionar(dados)
+    assert res.d_linha == pytest.approx(2.5 + 0.5 + 0.8)
+    assert res.flexao.armadura_dupla
+    assert res.n_barras_comp * armadura.area_barra(16) >= res.flexao.as_comp
+    assert res.distribuicao.n_barras * armadura.area_barra(16) >= res.flexao.as_calc
+    assert res.as_max == pytest.approx(0.04 * 20 * 50) and res.taxa_maxima_ok
+
+
+def test_viga_acima_da_taxa_maxima():
+    dados = viga.DadosSecaoViga(mk=400, fck=25, altura=50, base=20, c=2.5, fil=1.6, fit=0.5, ca=50, bitola=16)
+    res = viga.dimensionar(dados)
+    assert res.flexao.armadura_dupla and not res.taxa_maxima_ok

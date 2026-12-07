@@ -381,6 +381,7 @@ class PaginaDimensionamento:
             Linha("Altura útil d", res.d, "cm"),
             Linha("Linha neutra x", fl.x, "cm"),
             Linha("x/d", f"{formatar(fl.x_d)} - " + ("permitida" if fl.ductil else "não permitida"), alerta=not fl.ductil),
+            *self._linhas_armadura_dupla(dados, res),
             Linha("Área de aço calculada", fl.as_calc, "cm²"),
             Linha("Área de aço mínima", fl.as_min, "cm²"),
             Linha("Área de aço adotada", fl.as_adotada, "cm²"),
@@ -393,6 +394,23 @@ class PaginaDimensionamento:
             Linha("Força cortante (Modelo I)", ""),
             *self._linhas_estribos(dados, valores, estribos),
         ])
+
+    @staticmethod
+    def _linhas_armadura_dupla(dados: viga.DadosSecaoViga, res: viga.ResultadoSecaoViga) -> list[Linha]:
+        fl = res.flexao
+        linhas = []
+        if fl.armadura_dupla:
+            linhas += [
+                Linha("Armadura dupla", f"Md > Mlim = {formatar(fl.momento_limite)} kN·m"),
+                Linha("d'", res.d_linha, "cm"),
+                Linha("σ's", fl.tensao_comp, "kN/cm²"),
+                Linha("Área de aço comprimida A's", fl.as_comp, "cm²"),
+                Linha("Barras comprimidas", f"{res.n_barras_comp} φ {formatar(dados.bitola, 1)} mm"),
+            ]
+        if not res.taxa_maxima_ok:
+            linhas.append(Linha("As + A's", f"acima de 4% Ac ({formatar(res.as_max)} cm²): aumente a seção",
+                                alerta=True))
+        return linhas
 
     @staticmethod
     def _linhas_estribos(

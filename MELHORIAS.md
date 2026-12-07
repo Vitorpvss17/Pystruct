@@ -95,7 +95,9 @@ Ordem sugerida: fechar As,mín/ρmín (seção 5 e 6) → cisalhamento → armad
 | ❓ | VS1 de Bastos com estribo CA-60 | Bastos decide pela armadura mínima com o VSd,mín da tabela A-5 (feita para CA-50, 137,9 kN); com CA-60 o VSd,mín coerente é 130,4 kN < VSd = 134 kN, e o Pystruct calcula Asw = 2,0 cm²/m (> 1,84). Mantido o cálculo coerente, a favor da segurança |
 | ❓ | Sem redução da força cortante junto aos apoios (NBR 6118, 17.4.1.2.1) | Como em Bastos, a favor da segurança. Também não há Modelo II (θ entre 30° e 45°), que daria menos estribo |
 | ⬜ | Diagrama de cortantes na aba Análise | Hoje só a tabela mostra V à esquerda/direita de cada apoio |
-| ⬜ | Armadura dupla (x/d > 0,45) | `flexao.py` só marca `ductil=False`; falta calcular As' ou orientar a aumentar a seção |
+| ✅ | Armadura dupla (x/d > 0,45) | `flexao.armadura_dupla` (NBR 6118, 14.6.4.3): concreto no limite x = 0,45d (Mlim), M2 = Md − Mlim pelo binário A's/As2 com braço d − d'; σ's = Es·ε's ≤ fyd, com ε's = 0,0035·(x − d')/x. Só a viga usa (`d_linha` = c + φt + φl/2); rampa, escada e laje continuam só marcando "não permitida". Tela: Mlim, d', σ's, A's e barras comprimidas (mesma bitola); alerta se As + A's > 4% Ac. Validado por equilíbrio de forças e momentos e por cálculo à mão (Md = 250 kN·m, 20×45 útil, C25: As = 15,15 cm², A's = 3,84 cm²) (2026-12-07) |
+| ❓ | Armadura dupla sem exemplo resolvido na bibliografia | Bastos, *Vigas* (2024) só cita A's como porta-estribo; conferir com outro exemplo (Carvalho e Figueiredo ou Bastos, *Flexão normal simples*) |
+| ❓ | Limites da armadura dupla | Válida até C50 (x/d ≤ 0,45, 0,8x e 0,85fcd fixos). `d` não considera várias camadas de As (já era assim) e o script do AutoCAD ainda não desenha A's |
 | ⬜ | Flecha da viga | Reaproveitar `calculo/flecha.py` |
 | ✅ | ρmín pela tabela 17.3 da NBR 6118 | `flexao.TAXAS_MINIMAS` (C20 a C90, copiada da tabela A-2 de Bastos, *Vigas*), interpolada entre classes; 0,15% abaixo de C20; erro acima de C90. A tabela pressupõe CA-50 e d/h = 0,8 (2026-12-07) |
 | ⬜ | Memória de cálculo para todas as estruturas | Hoje só a viga contínua exporta memória (`export/memoria.py`) |
@@ -147,3 +149,4 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-12-07**: Cisalhamento da viga (Modelo I) no cálculo, na análise (cortantes nos apoios) e na tela, validado com três vigas de Bastos (2024); 180 testes.
 - **2026-12-07**: Armadura mínima padronizada em ρmín·bw·h, com ρmín da tabela 17.3 da NBR 6118 conforme o fck, em rampa, escada, laje e viga. Barras de rampa, escada e viga pelo As adotado e rampa adotando As,mín em vez de recusar; 195 testes.
 - **2026-12-07**: Altura útil da rampa calculada com a espessura da laje, como na escada; 196 testes.
+- **2026-12-07**: Armadura dupla na viga (x limitado a 0,45d, binário A's/As2, verificação de As + A's ≤ 4% Ac); 205 testes.
