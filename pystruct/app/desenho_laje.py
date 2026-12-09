@@ -183,3 +183,53 @@ def planta_pavimento(
         formas.append(cv.Text(px, py + deslocamento, valor, alignment=ft.Alignment.CENTER,
                               style=ft.TextStyle(size=11, color=COR_REACAO, bgcolor=ft.Colors.SURFACE)))
     return formas
+
+
+# armação da laje
+
+COR_BARRA = ft.Colors.PRIMARY
+COR_NEGATIVA = ft.Colors.ERROR
+POSICAO_ROTULO_POSITIVA = 0.65
+
+
+def armacao(horizontal: float, vertical: float, posicoes: list, largura: float, altura: float) -> list[cv.Shape]:
+    """Planta da armação: contorno da laje e uma barra de cada posição com o rótulo (dimensões em cm).
+
+    Positivas em azul, negativas (com ganchos) em vermelho, como nas pranchas de Bastos (2005).
+    """
+    if horizontal <= 0 or vertical <= 0:
+        return []
+    xs = [0.0, horizontal] + [c for p in posicoes for c in (p.trecho[0], p.trecho[2])]
+    ys = [0.0, vertical] + [c for p in posicoes for c in (p.trecho[1], p.trecho[3])]
+    xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+    escala = min((largura - 2 * MARGEM) / (xmax - xmin), (altura - 2 * MARGEM) / (ymax - ymin))
+    dx = (largura - (xmax - xmin) * escala) / 2
+    dy = (altura - (ymax - ymin) * escala) / 2
+
+    def ponto(x: float, y: float) -> tuple[float, float]:
+        return dx + (x - xmin) * escala, altura - dy - (y - ymin) * escala
+
+    (a, b), (c, d) = ponto(0, vertical), ponto(horizontal, 0)
+    formas: list[cv.Shape] = [
+        cv.Rect(a, b, c - a, d - b, paint=ft.Paint(color=ft.Colors.with_opacity(0.08, COR_LAJE))),
+        cv.Rect(a, b, c - a, d - b, paint=traco(COR_LAJE, 1.5)),
+    ]
+    for p in posicoes:
+        (x1, y1), (x2, y2) = ponto(p.trecho[0], p.trecho[1]), ponto(p.trecho[2], p.trecho[3])
+        cor = COR_NEGATIVA if p.gancho else COR_BARRA
+        formas.append(cv.Line(x1, y1, x2, y2, traco(cor, 2)))
+        deitada = abs(y2 - y1) < abs(x2 - x1)
+        if p.gancho:
+            for x, y in ((x1, y1), (x2, y2)):
+                formas.append(cv.Line(x, y, x, y + 6, traco(cor, 2)) if deitada
+                              else cv.Line(x, y, x + 6, y, traco(cor, 2)))
+        # positivas se cruzam perto de 30% do vão: o rótulo vai a 65% da barra; negativas, no meio
+        t = 0.5 if p.gancho else POSICAO_ROTULO_POSITIVA
+        x, y = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
+        estilo = ft.TextStyle(size=10, color=cor, bgcolor=ft.Colors.SURFACE)
+        if deitada:
+            formas.append(cv.Text(x, y - 3, p.rotulo, style=estilo, alignment=ft.Alignment.BOTTOM_CENTER))
+        else:
+            formas.append(cv.Text(x - 3, y, p.rotulo, style=estilo, alignment=ft.Alignment.BOTTOM_CENTER,
+                                  rotate=-1.5708))
+    return formas

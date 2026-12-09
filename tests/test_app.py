@@ -492,6 +492,24 @@ def test_laje_parede_em_duas_direcoes_na_tela():
     assert "parede" not in textos_planta(tela)
 
 
+def test_laje_armacao_e_autocad():
+    tela = TelaLaje()
+    preencher(tela, LAJE)
+    assert tela.botao_autocad.disabled and not tela.cartao_armacao.visible
+    for dropdown in tela.vinculos.values():
+        dropdown.value = laje.Vinculo.ENGASTADA.value
+    tela.calcular()
+    assert not tela.botao_autocad.disabled and tela.cartao_armacao.visible
+    assert len(tela.posicoes) == 6
+    assert linha(tela, "N3: Negativa, borda esquerda").valor.startswith(tela.posicoes[2].rotulo.split(" - ")[1][:4])
+    assert linha(tela, "Aço total").valor > 0
+    rotulos = [s.value for s in tela.armacao.canvas.shapes if isinstance(s, cv.Text)]
+    assert rotulos == [p.rotulo for p in tela.posicoes]
+    assert "Quadro de barras" in tela.resultado.texto_memoria()
+    tela._entrada_alterada()
+    assert tela.botao_autocad.disabled and not tela.armacao.canvas.shapes
+
+
 def test_laje_duas_bordas_livres_mostra_erro():
     tela = TelaLaje()
     preencher(tela, LAJE)

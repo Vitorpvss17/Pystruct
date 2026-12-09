@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import flet as ft
 
-from ..calculo import flecha, laje
+from ..calculo import detalhamento_laje, flecha, laje
 from ..calculo.laje import SecaoArmada, Vinculo
+from ..export import autocad
 from ..formatacao import formatar, ler_numero
 from . import desenho_laje
-from .componentes import COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, secao
+from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, salvar_texto,
+                          secao)
 from .desenho import Desenho
 
 GEOMETRIA = [
@@ -65,6 +67,8 @@ class TelaLaje:
             "BASTOS, P. S. S. Lajes de concreto. Bauru: UNESP, 2005 (tabelas de Bares adaptadas por Pinheiro)",
         )))
         self.res: laje.ResultadoLaje | None = None
+        self.dados: laje.DadosLaje | None = None
+        self.posicoes: list[detalhamento_laje.Posicao] = []
         self.reacoes_desenho: dict[str, float] | None = None
         self.vinculos = {
             borda: ft.Dropdown(
@@ -109,13 +113,22 @@ class TelaLaje:
             spacing=20,
         )
         self.resultado.formulario = formulario
+        self.armacao = Desenho(360, self._desenhar_armacao)
+        self.botao_autocad = ft.OutlinedButton("Script do AutoCAD (.scr)", icon=ft.Icons.ARCHITECTURE,
+                                               on_click=self.gerar_autocad, disabled=True)
+        self.cartao_armacao = ft.Card(ft.Container(
+            ft.Column([ft.Text("Armação", theme_style=ft.TextThemeStyle.TITLE_MEDIUM), self.armacao,
+                       self.botao_autocad]),
+            padding=16,
+        ), visible=False)
         self.raiz = ft.Column(
             [
                 ft.Text(self.titulo, theme_style=ft.TextThemeStyle.HEADLINE_SMALL),
                 ft.ResponsiveRow(
                     [
                         ft.Container(formulario, col={"xs": 12, "md": 7}),
-                        ft.Container(self.resultado, col={"xs": 12, "md": 5}),
+                        ft.Container(ft.Column([self.resultado, self.cartao_armacao], spacing=16),
+                                     col={"xs": 12, "md": 5}),
                     ],
                     spacing=24,
                     run_spacing=24,
@@ -161,10 +174,22 @@ class TelaLaje:
             reacoes=self.reacoes_desenho, centro=centro, regiao_parede=regiao,
         )
 
+    def _desenhar_armacao(self, largura: float, altura: float) -> list:
+        if self.dados is None or not self.posicoes:
+            return []
+        return desenho_laje.armacao(self.dados.lx * 100, self.dados.ly * 100, self.posicoes, largura, altura)
+
+    def _sem_armacao(self) -> None:
+        self.dados, self.posicoes = None, []
+        self.botao_autocad.disabled = True
+        self.cartao_armacao.visible = False
+        self.armacao.atualizar()
+
     def _entrada_alterada(self, _=None) -> None:
         # o resultado mostrado deixa de valer para os novos vãos ou vínculos
         self.res, self.reacoes_desenho = None, None
         self.resultado.limpar()
+        self._sem_armacao()
         self.planta.atualizar()
 
     # cálculo
@@ -199,10 +224,41 @@ class TelaLaje:
         self.res = res
         self.reacoes_desenho = {nomes[k]: v for k, v in res.reacoes.items()}
         self.planta.atualizar()
-        self.resultado.mostrar(self._linhas(res, invertida, nomes))
+        linhas = self._linhas(res, invertida, nomes)
+        try:
+            self.posicoes = detalhamento_laje.detalhar(dados, res)
+        except ValueError as erro:
+            self.posicoes = []
+            linhas.append(Linha("Atenção", f"Armação não detalhada: {erro}", alerta=True))
+        self.dados = dados if self.posicoes else None
+        linhas += self._linhas_quadro(self.posicoes)
+        self.botao_autocad.disabled = not self.posicoes
+        self.cartao_armacao.visible = bool(self.posicoes)
+        self.armacao.atualizar()
+        self.resultado.mostrar(linhas)
+
+    @staticmethod
+    def _linhas_quadro(posicoes: list[detalhamento_laje.Posicao]) -> list[Linha]:
+        """Quadro de barras (Bastos, 2005, Tabela 7) e massa de aço por bitola."""
+        if not posicoes:
+            return []
+        linhas = [Linha("Quadro de barras", "")]
+        linhas += [Linha(f"N{p.numero}: {p.descricao}", p.rotulo.split(" - ", 1)[1]) for p in posicoes]
+        massas = detalhamento_laje.massa_por_bitola(posicoes)
+        linhas += [Linha(f"Aço ø{formatar(b, 1)} mm", m, "kg", casas=1) for b, m in massas.items()]
+        linhas.append(Linha("Aço total", sum(massas.values()), "kg", casas=1))
+        return linhas
+
+    async def gerar_autocad(self, _=None) -> None:
+        if self.dados is None or not self.posicoes:
+            return
+        script = autocad.script_armacao_laje(self.dados.lx * 100, self.dados.ly * 100, self.posicoes,
+                                             detalhamento_laje.massa_por_bitola(self.posicoes))
+        await salvar_texto("Laje.scr", script)
 
     def _falhou(self, mensagem: str) -> None:
         self.res, self.reacoes_desenho = None, None
+        self._sem_armacao()
         self.planta.atualizar()
         self.resultado.mostrar_erro(mensagem)
 
