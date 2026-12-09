@@ -137,3 +137,49 @@ def planta(
             if reacoes.get(borda):
                 formas.append(texto(x, y, formatar(reacoes[borda], 2), alinhamento, COR_REACAO))
     return formas
+
+
+# pavimento
+
+MARGEM_PAVIMENTO = 16
+
+
+def planta_pavimento(
+    lajes: list[tuple[str, tuple[float, float, float, float], dict[str, Vinculo]]],
+    largura: float, altura: float,
+    rotulos: list[tuple[float, float, str, float]] | None = None,
+) -> list[cv.Shape]:
+    """Planta do pavimento em escala: cada laje é (nome, (x0, y0, x1, y1) em m, vínculos).
+
+    `rotulos` são textos (x, y em m, texto, deslocamento vertical em px) escritos
+    na planta, como os negativos compatibilizados no meio de cada trecho comum.
+    """
+    validas = [(n, r, b) for n, r, b in lajes if r[2] > r[0] and r[3] > r[1]]
+    if not validas:
+        return []
+    xmin = min(r[0] for _, r, _ in validas)
+    ymin = min(r[1] for _, r, _ in validas)
+    xmax = max(r[2] for _, r, _ in validas)
+    ymax = max(r[3] for _, r, _ in validas)
+    escala = min((largura - 2 * MARGEM_PAVIMENTO) / (xmax - xmin), (altura - 2 * MARGEM_PAVIMENTO) / (ymax - ymin))
+    # centraliza e inverte o eixo y (y da planta para cima, do canvas para baixo)
+    dx = (largura - (xmax - xmin) * escala) / 2
+    dy = (altura - (ymax - ymin) * escala) / 2
+
+    def ponto(x: float, y: float) -> tuple[float, float]:
+        return dx + (x - xmin) * escala, altura - dy - (y - ymin) * escala
+
+    formas: list[cv.Shape] = []
+    for nome, (x0, y0, x1, y1), bordas in validas:
+        (a, b), (c, d) = ponto(x0, y1), ponto(x1, y0)
+        retangulo = (a, b, c, d)
+        formas.append(cv.Rect(a, b, c - a, d - b, paint=ft.Paint(color=ft.Colors.with_opacity(0.08, COR_LAJE))))
+        for borda in BORDAS:
+            formas += _borda(borda, bordas[borda], retangulo)
+        formas.append(texto((a + c) / 2, (b + d) / 2, nome, ft.Alignment.CENTER, COR_LAJE))
+    for x, y, valor, deslocamento in rotulos or []:
+        px, py = ponto(x, y)
+        # fundo opaco para o número não se misturar com as hachuras dos engastes
+        formas.append(cv.Text(px, py + deslocamento, valor, alignment=ft.Alignment.CENTER,
+                              style=ft.TextStyle(size=11, color=COR_REACAO, bgcolor=ft.Colors.SURFACE)))
+    return formas

@@ -5,6 +5,7 @@ import pytest
 from pystruct.app import desenho_laje, desenho_viga
 from pystruct.app.tela_laje import TelaLaje
 from pystruct.app.tela_laje_inclinada import TelaEscada, TelaRampa
+from pystruct.app.tela_pavimento import TelaPavimento
 from pystruct.app.tela_viga import TelaViga
 from pystruct.calculo import armadura, cisalhamento, escada, flecha_viga, laje, rampa, viga, viga_continua
 from pystruct.formatacao import formatar
@@ -592,3 +593,42 @@ def test_memoria_dimensionamento_formato():
         "Teste", [("Grupo", ""), ("a", "1 cm")], [("Res", "", False), ("b", "2", True)], ["Ref"])
     assert texto.splitlines()[:3] == ["PYSTRUCT - MEMÓRIA DE CÁLCULO", "TESTE", "=" * memoria.LARGURA]
     assert "Grupo:" in texto and "  b " in texto and texto.count("(!)") == 2 and "- Ref" in texto
+
+
+# pavimento
+
+def test_pavimento_exemplo_de_bastos():
+    tela = TelaPavimento()
+    tela.carregar_exemplo()
+    assert len(tela.lajes) == 10 and not tela.botao_remover.disabled
+    tela.calcular()
+    assert tela.resultado.erro is None
+    assert linha(tela, "L2/L3: X compatibilizado").valor == pytest.approx(-15.55, abs=0.01)
+    assert linha(tela, "L1/L2: X da laje engastada (vizinha não engastada)").valor == pytest.approx(-11.44, abs=0.01)
+    assert linha(tela, "L4/L5 (com parede): X compatibilizado").valor < linha(tela, "L4/L5: X compatibilizado").valor
+    assert linha(tela, "L5: positivo horizontal: Mk").valor == pytest.approx(4.84, rel=0.01)
+    assert linha(tela, "L2: positivo vertical: Mk").valor == pytest.approx(7.24, abs=0.01)
+    assert linha(tela, "L4: positivo com parede: Mk")
+    assert linha(tela, "L3/L6: x/d").alerta  # L6 com h = 8 cm: a menor altura útil não basta
+    textos = textos_planta(tela)
+    assert {"L1", "L10", "15,55", "11,44", "4,85 / 4,13"} <= set(textos)
+    assert not any("0,00" in t for t in textos)  # positivos nulos (balanço) não aparecem
+    assert "Negativos nas bordas comuns" in tela.resultado.texto_memoria()
+
+
+def test_pavimento_trocar_dado_limpa_e_remover_laje():
+    tela = TelaPavimento()
+    tela.carregar_exemplo()
+    tela.calcular()
+    tela.remover_laje()
+    assert tela.res is None and not tela.resultado.linhas and len(tela.lajes) == 9
+
+
+def test_pavimento_campo_vazio_e_erro_da_laje():
+    tela = TelaPavimento()
+    tela.calcular()
+    assert tela.resultado.erro == "Corrija os campos marcados."
+    tela.carregar_exemplo()
+    tela.lajes[0].vinculos["inferior"].value = laje.Vinculo.LIVRE.value  # balanço sem apoio
+    tela.calcular()
+    assert tela.resultado.erro.startswith("L1: ")
