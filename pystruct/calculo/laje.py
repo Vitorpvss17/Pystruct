@@ -7,8 +7,12 @@ Convenção: lx é o menor vão e ly o maior (vãos efetivos, em m). As bordas
 - λ = ly/lx > 2: laje armada em uma direção, calculada como faixa de 1 m no
   vão lx (BASTOS, Lajes de Concreto, 2005, item 3.8.1).
 - λ ≤ 2: laje armada em duas direções, pelas tabelas de Bares (tipos 1 a 6,
-  item 3.8.2), com interpolação linear em λ. Bordas livres em laje armada em
-  duas direções (tipos 7 a 10) ainda não são aceitas.
+  item 3.8.2), com interpolação linear em λ.
+- λ ≤ 2 com uma borda livre: tabelas de Rocha/Hahn (item 3.17, Tabelas A-21 a
+  A-27, ver `tabelas_borda_livre`). A armadura positiva paralela à borda livre
+  é dimensionada para o maior entre Mr (na borda livre) e Mx (no centro), e a
+  negativa nas laterais engastadas para o maior entre Xr e Xx. As tabelas não
+  trazem a flecha de todos os casos, que fica sem verificação.
 
 Flecha (item 3.10): momento de fissuração e Ma com a combinação rara (g + q),
 flecha com a quase permanente (g + ψ2·q), rigidez de Branson quando Ma > Mr,
@@ -20,6 +24,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from . import armadura, flecha, flexao, materiais
+from . import tabelas_borda_livre
 from .tabelas_bares import COEFICIENTES, LAMBDAS
 
 LIMITE_UMA_DIRECAO = 2.0  # λ acima do qual a laje é armada em uma direção
@@ -102,7 +107,7 @@ def esforcos_faixa(p: float, vao: float, borda_1: Vinculo, borda_2: Vinculo) -> 
 def tipo_bares(x1: Vinculo, x2: Vinculo, y1: Vinculo, y2: Vinculo) -> str:
     """Tipo da laje nas tabelas de Bares (1 a 6) conforme as bordas engastadas."""
     if L in (x1, x2, y1, y2):
-        raise ValueError("Laje armada em duas direções com borda livre ainda não é aceita")
+        raise ValueError("Laje com borda livre: use as tabelas de borda livre (esforcos_borda_livre)")
     return TIPOS_BARES[((x1, x2).count(E), (y1, y2).count(E))]
 
 
@@ -153,6 +158,26 @@ class ResultadoFlecha:
 
 
 @dataclass
+class EsforcosBordaLivre:
+    """Esforços da laje com uma borda livre na convenção das tabelas (kN·m/m).
+
+    Aqui lx é o vão paralelo à borda livre e ly o perpendicular; x é a direção
+    paralela à borda livre. Negativos valem 0 onde a borda não é engastada.
+    """
+    caso: str        # A-21 a A-26
+    livre: str       # borda livre: "x1", "x2", "y1" ou "y2"
+    lx: float        # m
+    ly: float        # m
+    lambda_: float   # ly/lx
+    mr: float        # positivo no meio da borda livre, direção x
+    mx: float        # positivo no centro, direção x
+    my: float        # positivo no centro, direção y
+    xr: float        # negativo na ponta da borda livre, junto à lateral engastada
+    xx: float        # negativo no meio da lateral engastada
+    xy: float        # negativo no meio da borda oposta engastada
+
+
+@dataclass
 class ResultadoLaje:
     lx: float
     ly: float
@@ -178,10 +203,77 @@ class ResultadoLaje:
     distribuicao: armadura.ArmaduraLaje | None = None  # só na laje armada em uma direção
     flecha: ResultadoFlecha | None = None
     avisos: list[str] = field(default_factory=list)
+    borda_livre: EsforcosBordaLivre | None = None
 
     @property
     def uma_direcao(self) -> bool:
         return self.lambda_ > LIMITE_UMA_DIRECAO
+
+
+OPOSTA = {"x1": "x2", "x2": "x1", "y1": "y2", "y2": "y1"}
+
+
+def coeficiente_borda_livre(tabela: dict[str, dict[str, tuple]], caso: str, nome: str, lambda_: float) -> float:
+    """Coeficiente das tabelas de laje com borda livre interpolado linearmente em λ."""
+    lambdas = tabelas_borda_livre.LAMBDAS
+    if not lambdas[-1] <= lambda_ <= lambdas[0]:
+        raise ValueError(
+            f"λ = {lambda_:.2f} fora das tabelas de laje com borda livre ({lambdas[-1]:.2f} a {lambdas[0]:.2f}), "
+            "com λ = vão perpendicular à borda livre / vão paralelo a ela"
+        )
+    valores = tabela[caso][nome]
+    for i in range(len(lambdas) - 1):
+        alto, baixo = lambdas[i], lambdas[i + 1]
+        if baixo <= lambda_ <= alto:
+            t = (lambda_ - baixo) / (alto - baixo)
+            return valores[i + 1] + t * (valores[i] - valores[i + 1])
+    raise AssertionError("inalcançável")
+
+
+def caso_borda_livre(bordas: dict[str, Vinculo]) -> tuple[str, str]:
+    """(caso A-21 a A-26, borda livre) para uma laje com exatamente uma borda livre."""
+    livres = [nome for nome, v in bordas.items() if v == L]
+    if len(livres) != 1:
+        raise ValueError("Laje armada em duas direções com mais de uma borda livre não é aceita")
+    livre = livres[0]
+    laterais = ("y1", "y2") if livre in ("x1", "x2") else ("x1", "x2")
+    chave = (bordas[OPOSTA[livre]] == E, sum(bordas[b] == E for b in laterais))
+    return tabelas_borda_livre.CASOS[chave], livre
+
+
+def esforcos_borda_livre(p: float, lx: float, ly: float, bordas: dict[str, Vinculo]) -> tuple[EsforcosBordaLivre, dict[str, float]]:
+    """Esforços (kN·m/m) e reações (kN/m, por borda) da laje com uma borda livre.
+
+    lx, ly e as bordas na convenção do módulo (x1 e x2 limitam lx).
+    """
+    caso, livre = caso_borda_livre(bordas)
+    # vãos das tabelas: a borda livre x1/x2 tem o comprimento de ly
+    paralelo, perpendicular = (ly, lx) if livre in ("x1", "x2") else (lx, ly)
+    lambda_ = perpendicular / paralelo
+    tab_m, tab_r = tabelas_borda_livre.MOMENTOS, tabelas_borda_livre.REACOES
+
+    def momento(nome: str) -> float:
+        if nome not in tab_m[caso]:
+            return 0.0
+        return p * paralelo * perpendicular / coeficiente_borda_livre(tab_m, caso, nome, lambda_)
+
+    esf = EsforcosBordaLivre(
+        caso=caso, livre=livre, lx=paralelo, ly=perpendicular, lambda_=lambda_,
+        mr=momento("mr"), mx=momento("mx"), my=momento("my"),
+        xr=-momento("nr"), xx=-momento("nx"), xy=-momento("ny"),
+    )
+
+    def nu(nome: str) -> float:
+        return coeficiente_borda_livre(tab_r, caso, nome, lambda_)
+
+    laterais = ("y1", "y2") if livre in ("x1", "x2") else ("x1", "x2")
+    reacoes = {livre: 0.0, OPOSTA[livre]: p * perpendicular * nu("vy")}
+    for b in laterais:
+        nome = "vx"
+        if "vx1" in tab_r[caso]:  # uma lateral engastada (vx1) e a outra apoiada (vx2)
+            nome = "vx1" if bordas[b] == E else "vx2"
+        reacoes[b] = p * paralelo * nu(nome)
+    return esf, reacoes
 
 
 def _armar(mk: float, dados: DadosLaje, d: float, as_min: float) -> SecaoArmada | None:
@@ -289,6 +381,9 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
             avisos=avisos,
         )
 
+    if L in (x1, x2, y1, y2):
+        return _dimensionar_borda_livre(dados, comum, p, d, as_min, avisos)
+
     tipo = tipo_bares(x1, x2, y1, y2)
     tabela = COEFICIENTES[tipo]
 
@@ -321,4 +416,47 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
         negativo_y=_armar(my_neg, dados, d, as_min),
         flecha=_flecha(dados, d, lx, p, ma, secao, alfa / 1200, alfa=alfa),
         avisos=avisos,
+    )
+
+
+# trechos com prováveis erros de impressão nas tabelas de borda livre (ver tabelas_borda_livre)
+SUSPEITOS_BORDA_LIVRE = [
+    ("A-21", 0.3, 0.5, "mx do caso A-21 em λ = 0,4"),
+    ("A-21", 1.3, 1.5, "νy do caso A-21 em λ = 1,4"),
+    ("A-26", 1.3, 1.5, "mr do caso A-26 em λ = 1,4"),
+]
+
+
+def _dimensionar_borda_livre(
+    dados: DadosLaje, comum: dict, p: float, d: float, as_min: float, avisos: list[str],
+) -> ResultadoLaje:
+    bordas = {"x1": comum["x1"], "x2": comum["x2"], "y1": comum["y1"], "y2": comum["y2"]}
+    esf, reacoes = esforcos_borda_livre(p, comum["lx"], comum["ly"], bordas)
+    paralelo = max(esf.mr, esf.mx)    # direção paralela à borda livre
+    negativo_par = min(esf.xr, esf.xx)
+    # direção x do módulo é paralela à borda livre quando ela é uma borda y
+    if esf.livre in ("y1", "y2"):
+        mx, my, mx_neg, my_neg = paralelo, esf.my, negativo_par, esf.xy
+    else:
+        mx, my, mx_neg, my_neg = esf.my, paralelo, esf.xy, negativo_par
+    as_min_pos = FATOR_AS_MIN_POSITIVA_DUAS_DIRECOES * as_min
+    avisos.append("Flecha não verificada: as tabelas de laje com borda livre não a trazem para todos os casos")
+    avisos.append("Borda livre: reforçar com armadura em forma de estribo (Bastos, 2005, Figura 44)")
+    if esf.caso in ("A-21", "A-22", "A-23"):
+        avisos.append("Cantos com momento volvente: dispor armadura de canto (Bastos, 2005, Figuras 42 e 43)")
+    for caso, baixo, alto, texto in SUSPEITOS_BORDA_LIVRE:
+        if esf.caso == caso and baixo < esf.lambda_ < alto:
+            avisos.append(f"{texto} parece ter erro de impressão na fonte")
+    return ResultadoLaje(
+        **comum,
+        tipo=esf.caso,
+        mx=mx, my=my, mx_neg=mx_neg, my_neg=my_neg,
+        reacoes=reacoes,
+        positivo_x=_armar(mx, dados, d, as_min_pos),
+        positivo_y=_armar(my, dados, d, as_min_pos),
+        negativo_x=_armar(mx_neg, dados, d, as_min),
+        negativo_y=_armar(my_neg, dados, d, as_min),
+        flecha=None,
+        avisos=avisos,
+        borda_livre=esf,
     )

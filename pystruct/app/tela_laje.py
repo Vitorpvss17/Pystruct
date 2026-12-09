@@ -127,7 +127,12 @@ class TelaLaje:
     def _desenhar_planta(self, largura: float, altura: float) -> list:
         centro = ""
         if self.res:
-            centro = "uma direção" if self.res.uma_direcao else f"tipo {self.res.tipo}"
+            if self.res.uma_direcao:
+                centro = "uma direção"
+            elif self.res.borda_livre is not None:
+                centro = f"caso {self.res.tipo}"
+            else:
+                centro = f"tipo {self.res.tipo}"
         return desenho_laje.planta(
             self._vao("horizontal"), self._vao("vertical"), self.bordas(), largura, altura,
             reacoes=self.reacoes_desenho, centro=centro,
@@ -172,8 +177,11 @@ class TelaLaje:
 
     def _linhas(self, res: laje.ResultadoLaje, invertida: bool, nomes: dict[str, str]) -> list[Linha]:
         dir_x, dir_y = ("vertical", "horizontal") if invertida else ("horizontal", "vertical")
+        b = res.borda_livre
         if res.uma_direcao:
             classificacao = f"Uma direção (λ = {formatar(res.lambda_, 2)})"
+        elif b is not None:
+            classificacao = f"Duas direções, borda livre, caso {res.tipo} (λ = {formatar(b.lambda_, 2)})"
         else:
             classificacao = f"Duas direções, tipo {res.tipo} (λ = {formatar(res.lambda_, 2)})"
         linhas = [
@@ -182,6 +190,8 @@ class TelaLaje:
             Linha("Carga total p", res.p, "kN/m²", casas=2),
             Linha("Altura útil d", res.d, "cm", casas=2),
         ]
+        if b is not None:
+            linhas += self._linhas_borda_livre(b, nomes)
         secoes = [
             (f"Positivo, direção {dir_x} (lx)", res.positivo_x),
             (f"Positivo, direção {dir_y} (ly)", res.positivo_y),
@@ -199,6 +209,23 @@ class TelaLaje:
         if res.flecha is not None:
             linhas += self._linhas_flecha(res.flecha)
         linhas += [Linha("Atenção", aviso, alerta=True) for aviso in res.avisos]
+        return linhas
+
+    @staticmethod
+    def _linhas_borda_livre(b: laje.EsforcosBordaLivre, nomes: dict[str, str]) -> list[Linha]:
+        """Momentos das tabelas de borda livre; x é a direção paralela à borda livre."""
+        def par(m1: float, m2: float) -> str:
+            return f"{formatar(m1, 2)} / {formatar(m2, 2)} kN·m/m"
+        linhas = [
+            Linha("Borda livre", f"{nomes[b.livre]} ({formatar(b.lx, 2)} m)"),
+            Linha("λ = vão perpendicular / paralelo à borda livre", b.lambda_, casas=2),
+            Linha("Mr (meio da borda livre) / Mx (centro)", par(b.mr, b.mx)),
+            Linha("My (centro, perpendicular à borda livre)", b.my, "kN·m/m", casas=2),
+        ]
+        if b.xr or b.xx:
+            linhas.append(Linha("Xr (ponta da borda livre) / Xx (lateral)", par(b.xr, b.xx)))
+        if b.xy:
+            linhas.append(Linha("Xy (borda oposta)", b.xy, "kN·m/m", casas=2))
         return linhas
 
     @staticmethod

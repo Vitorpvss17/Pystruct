@@ -431,12 +431,30 @@ def test_laje_uma_direcao_com_vao_horizontal_maior():
     assert linha(tela, "Armadura de distribuição")
 
 
-def test_laje_borda_livre_em_duas_direcoes_mostra_erro():
+def test_laje_borda_livre_em_duas_direcoes():
+    # exemplo 3.17.2 de Bastos na tela: borda livre de 3,0 m à direita, vão de 4,5 m
+    tela = TelaLaje()
+    preencher(tela, {**LAJE, "horizontal": "4,5", "vertical": "3"})
+    tela.vinculos["direita"].value = laje.Vinculo.LIVRE.value
+    tela.vinculos["esquerda"].value = laje.Vinculo.ENGASTADA.value
+    tela.vinculos["inferior"].value = laje.Vinculo.ENGASTADA.value
+    tela.calcular()
+    assert tela.resultado.erro is None
+    assert tela.res.tipo == "A-25" and tela.res.borda_livre.lambda_ == pytest.approx(1.5)
+    assert linha(tela, "Laje armada em").valor.startswith("Duas direções, borda livre, caso A-25")
+    assert linha(tela, "Borda livre").valor.startswith("direita")
+    assert linha(tela, "Reação na borda direita").valor == 0
+    assert "caso A-25" in textos_planta(tela)
+    assert any("Flecha não verificada" in l.valor for l in tela.resultado.linhas if l.rotulo == "Atenção")
+
+
+def test_laje_duas_bordas_livres_mostra_erro():
     tela = TelaLaje()
     preencher(tela, LAJE)
     tela.vinculos["direita"].value = laje.Vinculo.LIVRE.value
+    tela.vinculos["superior"].value = laje.Vinculo.LIVRE.value
     tela.calcular()
-    assert "livre" in tela.resultado.erro
+    assert "mais de uma borda livre" in tela.resultado.erro
 
 
 def test_laje_trocar_vinculo_limpa_o_resultado():

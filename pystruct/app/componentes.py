@@ -10,6 +10,7 @@ from ..formatacao import formatar, ler_numero
 
 # largura de cada campo na grade de 12 colunas: 1 por linha no celular, 2 no tablet, 3 no desktop
 COLUNAS_CAMPO = {"xs": 12, "sm": 6, "lg": 4}
+TEXTO_LONGO = 40  # caracteres a partir dos quais o valor de uma linha de resultado quebra
 
 
 @dataclass(frozen=True)
@@ -196,9 +197,14 @@ class CartaoResultado(ft.Card):
         if linha.valor == "" and not linha.unidade:  # subtítulo dentro do cartão
             return ft.Text(linha.rotulo, theme_style=ft.TextThemeStyle.TITLE_SMALL, color=ft.Colors.PRIMARY)
         cor = ft.Colors.ERROR if linha.alerta else None
+        texto = linha.texto()
+        # valores longos (avisos) dividem a largura e quebram a linha, sem espremer o rótulo
+        longo = len(texto) > TEXTO_LONGO
         return ft.Row(
             [
-                ft.Text(linha.rotulo, expand=True),
-                ft.Text(linha.texto(), weight=ft.FontWeight.BOLD, color=cor, selectable=True),
+                ft.Text(linha.rotulo, expand=1 if longo else True),
+                ft.Text(texto, weight=ft.FontWeight.BOLD, color=cor, selectable=True,
+                        expand=3 if longo else None, text_align=ft.TextAlign.RIGHT),
             ],
+            vertical_alignment=ft.CrossAxisAlignment.START,
         )
