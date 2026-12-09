@@ -5,10 +5,12 @@ from dataclasses import dataclass
 
 import flet as ft
 
+from ..export import memoria
 from ..formatacao import formatar, ler_numero
 
 # largura de cada campo na grade de 12 colunas: 1 por linha no celular, 2 no tablet, 3 no desktop
 COLUNAS_CAMPO = {"xs": 12, "sm": 6, "lg": 4}
+TEXTO_LONGO = 40  # caracteres a partir dos quais o valor de uma linha de resultado quebra
 
 
 @dataclass(frozen=True)
@@ -55,10 +57,28 @@ def ler_campos(campos: dict[str, CampoNumero]) -> dict[str, float] | None:
     return valores if ok else None
 
 
+async def salvar_texto(nome: str, texto: str) -> None:
+    """Salva o texto num arquivo escolhido pelo usuário; no navegador vira um download."""
+    extensao = nome.rsplit(".", 1)[-1]
+    await ft.FilePicker().save_file(
+        file_name=nome,
+        file_type=ft.FilePickerFileType.CUSTOM,
+        allowed_extensions=[extensao],
+        src_bytes=texto.encode("utf-8"),
+    )
+
+
 def secao(titulo: str, controles: list[ft.Control]) -> ft.Control:
     return ft.Column(
         [ft.Text(titulo, theme_style=ft.TextThemeStyle.TITLE_MEDIUM), ft.ResponsiveRow(controles)],
         spacing=8,
+    )
+
+
+def linha_erro(mensagem: str) -> ft.Control:
+    return ft.Row(
+        [ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
+         ft.Text(mensagem, color=ft.Colors.ERROR, expand=True)],
     )
 
 
@@ -75,14 +95,69 @@ class Linha:
         return f"{valor} {self.unidade}".strip()
 
 
-class CartaoResultado(ft.Card):
-    """Cartão com a lista de resultados, ou a mensagem de erro do cálculo."""
+def _descrever(controle: ft.Control) -> tuple[str, str] | None:
+    """(rótulo, valor) de um campo do formulário, ou None se não for um campo preenchível."""
+    if isinstance(controle, CampoNumero):
+        valor = f"{controle.value or '-'} {controle.suffix or ''}".strip()
+        return controle.rotulo, f"{valor} ({controle.helper})" if controle.helper else valor
+    if isinstance(controle, ft.Dropdown):
+        texto = next((o.text for o in controle.options if o.key == controle.value), controle.value)
+        return controle.label, texto or "-"
+    if isinstance(controle, ft.Switch):
+        return controle.label, "sim" if controle.value else "não"
+    return None
 
-    def __init__(self):
+
+def entradas_do_formulario(raiz: ft.Control) -> list[tuple[str, str]]:
+    """Percorre o formulário na ordem da tela: títulos de seção viram grupos, campos desabilitados ficam de fora."""
+    entradas: list[tuple[str, str]] = []
+
+    def visitar(c: ft.Control) -> None:
+        if getattr(c, "disabled", False) or getattr(c, "visible", True) is False:
+            return
+        campo = _descrever(c)
+        if campo is not None:
+            entradas.append(campo)
+        elif isinstance(c, ft.Text) and c.theme_style == ft.TextThemeStyle.TITLE_MEDIUM:
+            entradas.append((str(c.value), ""))
+        for filho in getattr(c, "controls", None) or []:
+            visitar(filho)
+        if isinstance(getattr(c, "content", None), ft.Control):
+            visitar(c.content)
+
+    visitar(raiz)
+    # grupos que ficaram sem campos (só botões, por exemplo) saem
+    return [e for i, e in enumerate(entradas)
+            if e[1] or (i + 1 < len(entradas) and entradas[i + 1][1])]
+
+
+@dataclass(frozen=True)
+class Memoria:
+    """O que a memória de cálculo de uma tela precisa além dos campos e resultados."""
+    titulo: str
+    arquivo: str
+    referencias: tuple[str, ...] = ()
+
+
+class CartaoResultado(ft.Card):
+    """Cartão com a lista de resultados, ou a mensagem de erro do cálculo.
+
+    Com `memoria`, ganha o botão "Salvar memória de cálculo", habilitado enquanto
+    houver resultado; os dados de entrada vêm de `formulario`, definido pela tela.
+    """
+
+    def __init__(self, memoria_calculo: Memoria | None = None):
         self.lista = ft.Column(spacing=6)
+        self.memoria = memoria_calculo
+        self.formulario: ft.Control | None = None
+        self.botao_memoria = ft.OutlinedButton(
+            "Salvar memória de cálculo", icon=ft.Icons.SAVE_ALT, on_click=self.salvar_memoria,
+            visible=memoria_calculo is not None,
+        )
         super().__init__(
             content=ft.Container(
-                ft.Column([ft.Text("Resultados", theme_style=ft.TextThemeStyle.TITLE_MEDIUM), self.lista]),
+                ft.Column([ft.Text("Resultados", theme_style=ft.TextThemeStyle.TITLE_MEDIUM), self.lista,
+                           self.botao_memoria]),
                 padding=16,
             ),
         )
@@ -92,26 +167,44 @@ class CartaoResultado(ft.Card):
         self.lista.controls = [ft.Text("Preencha os dados e clique em Calcular.", color=ft.Colors.ON_SURFACE_VARIANT)]
         self.linhas: list[Linha] = []
         self.erro: str | None = None
+        self.botao_memoria.disabled = True
 
     def mostrar(self, linhas: list[Linha]) -> None:
         self.linhas, self.erro = linhas, None
         self.lista.controls = [self._linha(linha) for linha in linhas]
+        self.botao_memoria.disabled = False
 
     def mostrar_erro(self, mensagem: str) -> None:
         self.linhas, self.erro = [], mensagem
-        self.lista.controls = [
-            ft.Row(
-                [ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
-                 ft.Text(mensagem, color=ft.Colors.ERROR, expand=True)],
-            )
-        ]
+        self.lista.controls = [linha_erro(mensagem)]
+        self.botao_memoria.disabled = True
+
+    def texto_memoria(self) -> str:
+        if self.memoria is None or not self.linhas:
+            raise ValueError("Calcule antes de salvar a memória")
+        entradas = entradas_do_formulario(self.formulario) if self.formulario is not None else []
+        resultados = [(l.rotulo, "" if l.valor == "" and not l.unidade else l.texto(), l.alerta)
+                      for l in self.linhas]
+        return memoria.memoria_dimensionamento(self.memoria.titulo, entradas, resultados,
+                                               list(self.memoria.referencias))
+
+    async def salvar_memoria(self, _=None) -> None:
+        if self.linhas:
+            await salvar_texto(self.memoria.arquivo, self.texto_memoria())
 
     @staticmethod
     def _linha(linha: Linha) -> ft.Control:
+        if linha.valor == "" and not linha.unidade:  # subtítulo dentro do cartão
+            return ft.Text(linha.rotulo, theme_style=ft.TextThemeStyle.TITLE_SMALL, color=ft.Colors.PRIMARY)
         cor = ft.Colors.ERROR if linha.alerta else None
+        texto = linha.texto()
+        # valores longos (avisos) dividem a largura e quebram a linha, sem espremer o rótulo
+        longo = len(texto) > TEXTO_LONGO
         return ft.Row(
             [
-                ft.Text(linha.rotulo, expand=True),
-                ft.Text(linha.texto(), weight=ft.FontWeight.BOLD, color=cor, selectable=True),
+                ft.Text(linha.rotulo, expand=1 if longo else True),
+                ft.Text(texto, weight=ft.FontWeight.BOLD, color=cor, selectable=True,
+                        expand=3 if longo else None, text_align=ft.TextAlign.RIGHT),
             ],
+            vertical_alignment=ft.CrossAxisAlignment.START,
         )

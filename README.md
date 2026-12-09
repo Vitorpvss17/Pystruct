@@ -3,7 +3,10 @@
 Programa de dimensionamento de estruturas de concreto armado desenvolvido como TCC:
 
 - **Rampa** e **Escada**: lajes inclinadas armadas em uma direção
-- **Viga**: análise de viga contínua (com ou sem balanços) pelo método dos deslocamentos, dimensionamento à flexão de qualquer momento da análise e geração do desenho da seção no AutoCAD (`.scr`)
+- **Laje maciça**: armada em uma direção (faixa de 1 m) ou em duas direções (tabelas de Bares, tipos 1 a 6, e de Rocha/Hahn para uma borda livre), com carga linear na ponta do balanço e paredes sobre a laje (região com parede na laje em uma direção), momentos, reações nas vigas, armaduras e verificação da flecha (imediata e diferida, com Branson); planta com os vínculos e as reações; detalhamento da armação com quadro de barras e script do AutoCAD (`.scr`)
+- **Pavimento**: várias lajes posicionadas na planta, vizinhas detectadas pela geometria e compatibilização dos momentos negativos e positivos (Bastos, 2005), com a planta dos momentos compatibilizados
+- **Viga**: análise de viga contínua (com ou sem balanços) pelo método dos deslocamentos, dimensionamento à flexão de qualquer momento da análise, estribos para a força cortante (Modelos I e II da NBR 6118), armadura dupla, flecha por vão e geração do desenho da seção no AutoCAD (`.scr`)
+- Todas as telas salvam a **memória de cálculo** em texto (dados, resultados e referências)
 
 ## Como rodar
 
@@ -12,12 +15,13 @@ python -m venv .venv
 .venv\Scripts\activate        # Windows
 pip install -r requirements.txt
 
-python -m pystruct.app        # app novo (Flet): rampa e escada
-python -m pystruct            # versão desktop antiga (tkinter): todas as estruturas
+python -m pystruct.app        # app novo (Flet)
+python -m pystruct            # versão desktop antiga (tkinter), a ser removida
+flet run --web -m pystruct.app  # app novo no navegador
 ```
 
 O app novo é feito em [Flet](https://flet.dev) e roda no Windows, macOS, Linux, web,
-Android e iOS. A viga ainda está sendo migrada; até lá ela só existe na versão tkinter.
+Android e iOS. O esquema da viga, o diagrama de momentos e a planta da laje são desenhados com o canvas do Flet.
 
 ## Testes
 

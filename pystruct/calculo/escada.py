@@ -30,7 +30,7 @@ class DadosEscada:
 class ResultadoEscada(SecaoLaje):
     alfa: float   # graus
     h1: float     # espessura medida na vertical (cm)
-    hm: float     # espessura média com os degraus (cm)
+    hm: float     # espessura média com os degraus (cm), usada no peso próprio
     carga: float  # kN/m²
     md: float     # kN·m/m
 
@@ -44,10 +44,14 @@ def dimensionar(dados: DadosEscada) -> ResultadoEscada:
     hm = h1 + dados.espelho / 2
 
     sobrecarga = SOBRECARGA_COM_ACESSO if dados.com_acesso else SOBRECARGA_SEM_ACESSO
-    carga = (peso_proprio(h1) + dados.rev + sobrecarga) * materiais.GAMA_F
+    # peso próprio pela espessura média (degraus incluídos), como em Gelain (2016)
+    # e Melges et al. (1997); a resistência conta só com a laje h, sem os degraus
+    carga = (peso_proprio(hm) + dados.rev + sobrecarga) * materiais.GAMA_F
     md = momento_biapoiado(carga, dados.h)
 
-    secao = dimensionar_secao(md, hm, dados.c, dados.fck, dados.ca, dados.espessura, dados.bitola, dados.bitola_sec)
+    secao = dimensionar_secao(
+        md, dados.espessura, dados.c, dados.fck, dados.ca, dados.espessura, dados.bitola, dados.bitola_sec,
+    )
     return ResultadoEscada(
         **vars(secao),
         alfa=math.degrees(alfa),

@@ -236,7 +236,6 @@ class PaginaDimensionamento(ttk.Frame):
                 altura=self.altura.valor(),
                 base=self.base.valor(),
                 c=self.c.valor(),
-                fil=self.fil.valor(),
                 fit=self.fit.valor(),
                 ca=self.ca.valor(),
                 bitola=self.bitola.valor(),

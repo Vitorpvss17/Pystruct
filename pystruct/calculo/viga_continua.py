@@ -61,6 +61,24 @@ class ResultadoViga:
         """Momento fletor no vão `vao` a uma distância x (m) do seu apoio esquerdo."""
         return self.momentos_apoio[vao] + self.cortantes[vao] * x - self.q[vao] * x ** 2 / 2
 
+    def cortante_em(self, vao: int, x: float) -> float:
+        """Força cortante no vão `vao` a uma distância x (m) do seu apoio esquerdo."""
+        return self.cortantes[vao] - self.q[vao] * x
+
+    @property
+    def cortantes_apoios(self) -> list[tuple[float | None, float | None]]:
+        """Força cortante (kN) logo à esquerda e logo à direita de cada apoio.
+
+        None onde não há viga (apoio extremo sem balanço). A diferença entre
+        os dois lados é a reação do apoio.
+        """
+        n = self.n_vaos
+        esquerda: list[float | None] = [-self.balanco_esq.q * self.balanco_esq.L if self.balanco_esq else None]
+        esquerda += [self.cortantes[k] - self.q[k] * self.L[k] for k in range(n)]
+        direita: list[float | None] = list(self.cortantes)
+        direita.append(self.balanco_dir.q * self.balanco_dir.L if self.balanco_dir else None)
+        return list(zip(esquerda, direita))
+
     @property
     def posicoes_apoios(self) -> list[float]:
         """Abscissa de cada apoio, com x = 0 na ponta do balanço esquerdo (ou no 1º apoio)."""
@@ -84,6 +102,26 @@ class ResultadoViga:
             xs.append(apoios[-1] + x_local)
             ms.append(np.array([self.balanco_dir.momento_em(self.balanco_dir.L - x) for x in x_local]))
         return np.concatenate(xs), np.concatenate(ms)
+
+
+    def diagrama_cortantes(self) -> tuple[np.ndarray, np.ndarray]:
+        """Coordenadas (x global, V) do diagrama de forças cortantes.
+
+        A carga é uniforme em cada trecho, então bastam as duas pontas de cada
+        trecho; nos apoios, dois pontos com o mesmo x desenham o salto da reação.
+        """
+        apoios = self.posicoes_apoios
+        xs, vs = [], []
+        if self.balanco_esq:
+            xs += [0.0, apoios[0]]
+            vs += [0.0, -self.balanco_esq.q * self.balanco_esq.L]
+        for k, comp in enumerate(self.L):
+            xs += [apoios[k], apoios[k + 1]]
+            vs += [self.cortante_em(k, 0), self.cortante_em(k, comp)]
+        if self.balanco_dir:
+            xs += [apoios[-1], apoios[-1] + self.balanco_dir.L]
+            vs += [self.balanco_dir.q * self.balanco_dir.L, 0.0]
+        return np.array(xs), np.array(vs)
 
 
 def _momentos_engastamento(

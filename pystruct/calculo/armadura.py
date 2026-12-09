@@ -31,9 +31,17 @@ class ArmaduraLaje:
         return f"N01 D/: {self.n_barras}, c/ {formatar(self.espacamento, 1)} cm"
 
 
-def armadura_principal_laje(as_: float, bitola_mm: float, espessura: float) -> ArmaduraLaje:
-    """Armadura principal por metro de laje. as_ em cm²/m, espessura em cm."""
+def armadura_principal_laje(
+    as_: float, bitola_mm: float, espessura: float, ajustar_espacamento: bool = False,
+) -> ArmaduraLaje:
+    """Armadura principal por metro de laje. as_ em cm²/m, espessura em cm.
+
+    Com `ajustar_espacamento`, quando poucas barras bastariam o número de barras
+    sobe até o espaçamento máximo (20 cm e 2h) em vez de recusar a armadura.
+    """
     n = math.ceil(as_ / area_barra(bitola_mm))
+    if ajustar_espacamento:
+        n = max(n, math.ceil(100 / min(ESPACAMENTO_MAX_PRINCIPAL, 2 * espessura) - 1e-9))
     s = 100 / n
     if s > ESPACAMENTO_MAX_PRINCIPAL:
         return ArmaduraLaje(n, s, False, f"Espaçamento não permitido (> {ESPACAMENTO_MAX_PRINCIPAL:.0f} cm)")
@@ -42,10 +50,14 @@ def armadura_principal_laje(as_: float, bitola_mm: float, espessura: float) -> A
     return ArmaduraLaje(n, s, True)
 
 
-def armadura_secundaria_laje(as_principal: float, as_min: float, bitola_mm: float) -> ArmaduraLaje:
-    """Armadura de distribuição por metro de laje."""
+def armadura_secundaria_laje(
+    as_principal: float, as_min: float, bitola_mm: float, ajustar_espacamento: bool = False,
+) -> ArmaduraLaje:
+    """Armadura de distribuição por metro de laje (ver `armadura_principal_laje`)."""
     as_dis = max(0.2 * as_principal, 0.5 * as_min, AREA_MIN_SECUNDARIA)
     n = math.ceil(as_dis / area_barra(bitola_mm))
+    if ajustar_espacamento:
+        n = max(n, math.ceil(100 / ESPACAMENTO_MAX_SECUNDARIA - 1e-9))
     s = 100 / n
     if s > ESPACAMENTO_MAX_SECUNDARIA:
         return ArmaduraLaje(n, s, False, "Barra não permitida")

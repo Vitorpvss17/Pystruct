@@ -6,7 +6,7 @@ import flet as ft
 from ..calculo import escada, rampa
 from ..calculo.laje_inclinada import SecaoLaje
 from ..formatacao import formatar
-from .componentes import CampoNumero, CartaoResultado, Entrada, Linha, ler_campos, secao
+from .componentes import CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, secao
 
 ESPESSURA = [Entrada("espessura", "Espessura da laje", "cm")]
 MATERIAIS = [
@@ -26,10 +26,16 @@ class TelaLajeInclinada:
 
     titulo = ""
     geometria: list[Entrada] = []
+    referencias: tuple[str, ...] = (
+        "ABNT NBR 6118:2014 - Projeto de estruturas de concreto - Procedimento",
+        "BASTOS, P. S. S. Flexão normal simples - vigas. Bauru: UNESP, 2015",
+    )
 
     def __init__(self):
         self.campos: dict[str, CampoNumero] = {}
-        self.resultado = CartaoResultado()
+        self.resultado = CartaoResultado(
+            Memoria(self.titulo, f"memoria_{self.titulo.lower()}.txt", self.referencias)
+        )
 
         formulario = ft.Column(
             [
@@ -40,6 +46,7 @@ class TelaLajeInclinada:
             ],
             spacing=20,
         )
+        self.resultado.formulario = formulario
         self.raiz = ft.Column(
             [
                 ft.Text(self.titulo, theme_style=ft.TextThemeStyle.HEADLINE_SMALL),
@@ -76,8 +83,11 @@ class TelaLajeInclinada:
     def linhas_geometria(self, res: SecaoLaje) -> list[Linha]:
         return []
 
-    def linha_area_aco(self, res: SecaoLaje) -> Linha:
-        return Linha("Área de aço", res.flexao.as_calc, "cm²/m")
+    @staticmethod
+    def linha_area_aco(res: SecaoLaje) -> Linha:
+        fl = res.flexao
+        governa = " (As,mín)" if fl.as_min > fl.as_calc else ""
+        return Linha("Área de aço", f"{formatar(fl.as_adotada)} cm²/m{governa}")
 
     # cálculo
 
@@ -119,14 +129,12 @@ class TelaRampa(TelaLajeInclinada):
     def linhas_geometria(self, res: rampa.ResultadoRampa) -> list[Linha]:
         return [Linha("Espessura na vertical", res.altura_vertical, "cm")]
 
-    def linha_area_aco(self, res: rampa.ResultadoRampa) -> Linha:
-        if res.armadura_permitida:
-            return super().linha_area_aco(res)
-        return Linha("Área de aço", "Não permitida (As < As,mín)", alerta=True)
-
 
 class TelaEscada(TelaLajeInclinada):
     titulo = "Escada"
+    referencias = TelaLajeInclinada.referencias + (
+        "MELGES, J. L. P.; PINHEIRO, L. M.; GIONGO, J. S. Escadas. São Carlos: EESC-USP",
+    )
     geometria = [
         Entrada("h", "H - vão horizontal", "m"),
         Entrada("espelho", "e - espelho", "cm"),
@@ -148,6 +156,3 @@ class TelaEscada(TelaLajeInclinada):
             Linha("h1 - espessura na vertical", res.h1, "cm"),
             Linha("hm - espessura média", res.hm, "cm"),
         ]
-
-    def linha_area_aco(self, res: escada.ResultadoEscada) -> Linha:
-        return Linha("Área de aço", res.flexao.as_adotada, "cm²/m")

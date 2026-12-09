@@ -32,9 +32,3 @@ class JanelaRampa(JanelaLajeInclinada):
 
     def mostrar_geometria(self, res: rampa.ResultadoRampa) -> None:
         self.s_altura.mostrar(res.altura_vertical)
-
-    def mostrar_area_aco(self, res: rampa.ResultadoRampa) -> None:
-        if res.armadura_permitida:
-            self.s_as.mostrar(res.flexao.as_calc)
-        else:
-            self.s_as.mostrar("Não permitida (As < As,mín)")

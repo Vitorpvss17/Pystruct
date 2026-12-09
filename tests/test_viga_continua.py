@@ -129,3 +129,50 @@ def test_balancos_conferem_com_tres_momentos(q, L, esq, dir_):
 def test_balanco_sem_comprimento():
     with pytest.raises(ValueError):
         viga_continua.analisar([10], [4], E, I, balanco_esq=viga_continua.Balanco(10, 0))
+
+
+def test_cortantes_nos_apoios_dois_vaos_iguais():
+    # 2 vãos iguais: V = 3qL/8 nos extremos e 5qL/8 junto ao apoio central
+    res = viga_continua.analisar([10, 10], [4, 4], 1, 1)
+    (e1, d1), (e2, d2), (e3, d3) = res.cortantes_apoios
+    assert e1 is None and d3 is None
+    assert d1 == pytest.approx(15) and e3 == pytest.approx(-15)
+    assert e2 == pytest.approx(-25) and d2 == pytest.approx(25)
+
+
+@pytest.mark.parametrize("esq, dir_", [(None, None), ((8, 1.5), None), ((5, 1), (12, 2))])
+def test_cortantes_fecham_com_as_reacoes(esq, dir_):
+    res = viga_continua.analisar(
+        [10, 20, 15], [4, 5, 3], 1, 1,
+        balanco_esq=viga_continua.Balanco(*esq) if esq else None,
+        balanco_dir=viga_continua.Balanco(*dir_) if dir_ else None,
+    )
+    for (v_esq, v_dir), reacao in zip(res.cortantes_apoios, res.reacoes):
+        assert (v_dir or 0) - (v_esq or 0) == pytest.approx(reacao)
+    if esq:
+        assert res.cortantes_apoios[0][0] == pytest.approx(-esq[0] * esq[1])
+    if dir_:
+        assert res.cortantes_apoios[-1][1] == pytest.approx(dir_[0] * dir_[1])
+
+
+def test_diagrama_de_cortantes():
+    res = viga_continua.analisar([10, 20], [4, 5], 1, 1,
+                                 balanco_esq=viga_continua.Balanco(5, 1), balanco_dir=viga_continua.Balanco(8, 1.5))
+    xs, vs = res.diagrama_cortantes()
+    # trechos retos: começa e termina em zero nas pontas dos balanços
+    assert xs[0] == 0 and vs[0] == 0 and vs[-1] == pytest.approx(0)
+    assert xs[-1] == pytest.approx(1 + 4 + 5 + 1.5)
+    # em cada apoio, o salto do diagrama é a reação
+    for k, x in enumerate(res.posicoes_apoios):
+        idx = np.flatnonzero(np.isclose(xs, x))
+        assert len(idx) == 2
+        assert vs[idx[1]] - vs[idx[0]] == pytest.approx(res.reacoes[k])
+        assert (vs[idx[0]], vs[idx[1]]) == pytest.approx(res.cortantes_apoios[k])
+    # dentro do vão, V cai com a carga: dV/dx = −q
+    assert res.cortante_em(1, 2) == pytest.approx(res.cortantes[1] - 20 * 2)
+
+
+def test_diagrama_de_cortantes_sem_balancos():
+    res = viga_continua.analisar([10], [6], 1, 1)
+    xs, vs = res.diagrama_cortantes()
+    assert list(xs) == [0, 6] and vs == pytest.approx([30, -30])
