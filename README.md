@@ -3,7 +3,7 @@
 Programa de dimensionamento de estruturas de concreto armado desenvolvido como TCC:
 
 - **Rampa** e **Escada**: lajes inclinadas armadas em uma direção
-- **Laje maciça**: armada em uma direção (faixa de 1 m) ou em duas direções (tabelas de Bares, tipos 1 a 6, e de Rocha/Hahn para uma borda livre), com momentos, reações nas vigas, armaduras e verificação da flecha (imediata e diferida, com Branson); planta com os vínculos e as reações
+- **Laje maciça**: armada em uma direção (faixa de 1 m) ou em duas direções (tabelas de Bares, tipos 1 a 6, e de Rocha/Hahn para uma borda livre), com carga linear na ponta do balanço e paredes sobre a laje (região com parede na laje em uma direção), momentos, reações nas vigas, armaduras e verificação da flecha (imediata e diferida, com Branson); planta com os vínculos e as reações
 - **Viga**: análise de viga contínua (com ou sem balanços) pelo método dos deslocamentos, dimensionamento à flexão de qualquer momento da análise, estribos para a força cortante (Modelos I e II da NBR 6118), armadura dupla, flecha por vão e geração do desenho da seção no AutoCAD (`.scr`)
 - Todas as telas salvam a **memória de cálculo** em texto (dados, resultados e referências)
 

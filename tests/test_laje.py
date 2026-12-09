@@ -199,3 +199,91 @@ def test_laje_adota_espacamento_maximo_em_vez_de_recusar():
     for secao in (res.positivo_x, res.positivo_y, res.negativo_x):
         assert secao.armadura.permitido
         assert secao.armadura.espacamento <= 20
+
+
+# carga linear na ponta do balanço e parede sobre a laje (Bastos, 2005, exemplo 3.18)
+
+def test_carga_ponta_no_balanco():
+    esf = laje.esforcos_faixa(6.0, 2.0, E, L, carga_ponta=2.0)
+    assert esf.negativo_1 == pytest.approx(-6 * 4 / 2 - 2 * 2)
+    assert esf.reacao_1 == pytest.approx(6 * 2 + 2) and esf.reacao_2 == 0
+    esf = laje.esforcos_faixa(6.0, 2.0, L, E, carga_ponta=2.0)
+    assert esf.negativo_2 == pytest.approx(-16) and esf.reacao_2 == pytest.approx(14)
+
+
+def test_carga_ponta_so_no_balanco():
+    with pytest.raises(ValueError, match="balanço"):
+        laje.esforcos_faixa(6.0, 2.0, A, E, carga_ponta=2.0)
+    with pytest.raises(ValueError, match="balanço"):
+        laje.dimensionar(dados(lx=4.0, ly=5.0, carga_borda_livre=2.0))
+    with pytest.raises(ValueError, match="negativa"):
+        laje.dimensionar(dados(x1=E, x2=L, carga_borda_livre=-1.0))
+
+
+def test_bastos_laje_l1_balanco_com_carga_na_ponta():
+    # Figura 54: balanço de 1,63 m, p = 6,16 kN/m² e 2 kN/m na ponta: Vk = 12,04 kN, Mk = -11,44 kN·m;
+    # item 3.18.6.2: As calculada = 5,01 cm²/m (d = 8 cm) e Ma da flecha sem a carga da ponta = 8,18 kN·m
+    res = laje.dimensionar(dados(lx=1.63, ly=6.0, espessura=10, c=1.6, revestimento=1.66, acidental=2.0,
+                                 psi2=0.4, x1=E, x2=L, y1=A, carga_borda_livre=2.0))
+    assert res.p == pytest.approx(6.16)
+    assert res.reacoes["x1"] == pytest.approx(12.04, abs=0.01) and res.reacoes["x2"] == 0
+    assert res.mx_neg == pytest.approx(-11.44, abs=0.01)
+    assert res.negativo_x.flexao.as_calc == pytest.approx(5.01, rel=0.02)
+    assert res.flecha.ma == pytest.approx(8.18, abs=0.01)
+    assert any("não na flecha" in a for a in res.avisos)
+
+
+L4 = dict(lx=2.86, ly=7.86, espessura=9, c=2.0, revestimento=1.16, acidental=2.0, x1=A, x2=E)
+PAREDE_L4 = laje.Parede(peso_especifico=13, espessura=0.13, altura=2.80, comprimento=1.90)
+
+
+def test_bastos_laje_l4_regiao_sem_parede():
+    # Figura 56: região I, p = 5,41 kN/m²: reações 5,80 e 9,67 kN/m, M = 3,11 e X = -5,53 kN·m/m
+    res = laje.dimensionar(dados(**L4, parede=PAREDE_L4))
+    assert res.uma_direcao and res.p == pytest.approx(5.41)
+    assert res.reacoes["x1"] == pytest.approx(5.80, abs=0.01)
+    assert res.reacoes["x2"] == pytest.approx(9.67, abs=0.01)
+    assert res.mx == pytest.approx(3.11, abs=0.01)
+    assert res.mx_neg == pytest.approx(-5.53, abs=0.01)
+
+
+def test_bastos_laje_l4_regiao_com_parede():
+    # item 3.18.3 c: gpar = 3·(13·0,13·2,80·1,90)/(2·2,86²) = 1,65 kN/m² na largura 2/3·2,86 = 1,91 m
+    res = laje.dimensionar(dados(**L4, parede=PAREDE_L4))
+    r = res.regiao_parede
+    assert res.g_parede == pytest.approx(1.65, abs=0.005)
+    assert r.largura == pytest.approx(1.91, abs=0.005)
+    assert r.p == pytest.approx(5.41 + res.g_parede)
+    assert r.reacoes["x1"] == pytest.approx(3 / 8 * r.p * 2.86)
+    assert r.mx_neg == pytest.approx(-r.p * 2.86 ** 2 / 8)
+    assert r.negativo_x.flexao.as_calc > res.negativo_x.flexao.as_calc
+    assert r.distribuicao is not None and r.flecha.imediata > res.flecha.imediata
+
+
+def test_bastos_laje_l4_figura_57():
+    # A Figura 57 usa p = 7,15 kN/m² (5,41 + 1,74, a carga de parede da L5) em vez de 5,41 + 1,65 = 7,06;
+    # com a mesma carga a faixa reproduz os valores dela: 7,67 e 12,78 kN/m, 4,11 e -7,31 kN·m/m
+    esf = laje.esforcos_faixa(7.15, 2.86, A, E)
+    assert (esf.reacao_1, esf.reacao_2) == pytest.approx((7.67, 12.78), abs=0.01)
+    assert (esf.positivo, esf.negativo_2) == pytest.approx((4.11, -7.31), abs=0.01)
+
+
+def test_parede_em_duas_direcoes_distribuida_na_area():
+    # Bastos (2005), item 3.18.3 b: L3 (6,56 × 5,86) com 5,45 m de parede: gpar = 0,67 kN/m²
+    parede = laje.Parede(13, 0.13, 2.80, 5.45)
+    sem = laje.dimensionar(dados(lx=5.86, ly=6.56, espessura=13))
+    com = laje.dimensionar(dados(lx=5.86, ly=6.56, espessura=13, parede=parede))
+    assert com.g_parede == pytest.approx(0.67, abs=0.005)
+    assert com.p == pytest.approx(sem.p + com.g_parede)
+    assert com.regiao_parede is None and com.mx > sem.mx
+
+
+def test_parede_perpendicular_em_uma_direcao_recusada():
+    parede = laje.Parede(13, 0.13, 2.80, 2.0, paralela_ao_menor_vao=False)
+    with pytest.raises(ValueError, match="perpendicular"):
+        laje.dimensionar(dados(parede=parede))
+
+
+def test_parede_vazia_e_ignorada():
+    res = laje.dimensionar(dados(parede=laje.Parede(13, 0.13, 2.80, 0.0, paralela_ao_menor_vao=False)))
+    assert res.regiao_parede is None and res.g_parede == 0

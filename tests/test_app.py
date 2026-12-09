@@ -448,6 +448,49 @@ def test_laje_borda_livre_em_duas_direcoes():
     assert any("Flecha não verificada" in l.valor for l in tela.resultado.linhas if l.rotulo == "Atenção")
 
 
+def test_laje_l1_balanco_com_carga_na_ponta():
+    # Bastos (2005), Figura 54: balanço de 1,63 m engastado embaixo, 2 kN/m na ponta
+    tela = TelaLaje()
+    preencher(tela, {**LAJE, "horizontal": "6", "vertical": "1,63", "c": "1,6", "revestimento": "1,66",
+                     "acidental": "2", "carga_borda_livre": "2"})
+    tela.vinculos["inferior"].value = laje.Vinculo.ENGASTADA.value
+    tela.vinculos["superior"].value = laje.Vinculo.LIVRE.value
+    tela.calcular()
+    assert tela.resultado.erro is None
+    assert linha(tela, "Reação na borda inferior").valor == pytest.approx(12.04, abs=0.01)
+    assert linha(tela, "Negativo, bordas inferior/superior: Mk").valor == pytest.approx(-11.44, abs=0.01)
+
+
+def test_laje_l4_com_regiao_de_parede():
+    # Bastos (2005), Figuras 55 a 57: L4 com 1,90 m de parede paralela ao vão de 2,86 m
+    tela = TelaLaje()
+    preencher(tela, {**LAJE, "horizontal": "2,86", "vertical": "7,86", "espessura": "9", "revestimento": "1,16",
+                     "acidental": "2", "parede_comprimento": "1,9"})
+    tela.vinculos["direita"].value = laje.Vinculo.ENGASTADA.value
+    tela.calcular()
+    assert tela.resultado.erro is None
+    assert linha(tela, "Reação na borda esquerda").valor == pytest.approx(5.80, abs=0.01)
+    assert linha(tela, "Com parede: carga da parede").valor == pytest.approx(1.65, abs=0.005)
+    assert linha(tela, "Com parede: largura (2/3·lx)").valor == pytest.approx(1.91, abs=0.005)
+    assert linha(tela, "Com parede: reação na borda direita").valor == pytest.approx(5 / 8 * 7.06 * 2.86, abs=0.02)
+    assert linha(tela, "Com parede, flecha total at")
+    assert {"parede", "5,80", "7,57"} <= set(textos_planta(tela))  # reações das duas regiões
+    assert "Região com parede" in tela.resultado.texto_memoria()
+
+    tela.direcao_parede.value = "maior"
+    tela.calcular()
+    assert "perpendicular" in tela.resultado.erro
+
+
+def test_laje_parede_em_duas_direcoes_na_tela():
+    tela = TelaLaje()
+    preencher(tela, {**LAJE, "parede_comprimento": "8,7"})
+    tela.calcular()
+    # Bastos (2005), item 3.18.3 d: L5 (4,86 × 4,86) com 8,70 m de parede: 1,74 kN/m²
+    assert linha(tela, "Carga da parede (em toda a área)").valor == pytest.approx(1.74, abs=0.005)
+    assert "parede" not in textos_planta(tela)
+
+
 def test_laje_duas_bordas_livres_mostra_erro():
     tela = TelaLaje()
     preencher(tela, LAJE)

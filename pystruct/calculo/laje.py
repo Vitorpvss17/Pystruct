@@ -14,6 +14,15 @@ Convenção: lx é o menor vão e ly o maior (vãos efetivos, em m). As bordas
   negativa nas laterais engastadas para o maior entre Xr e Xx. As tabelas não
   trazem a flecha de todos os casos, que fica sem verificação.
 
+Carga linear na borda livre do balanço (2 kN/m da NBR 6120/80, item 2.2.1.5):
+entra no dimensionamento da laje armada em uma direção em balanço, mas não na
+flecha, como em Bastos (2005, item 3.18.6.2).
+
+Paredes (item 3.4.5): na laje armada em duas direções o peso da parede é
+distribuído em toda a área (Eq. 9); na armada em uma direção, com a parede
+paralela ao vão principal, numa região de largura 2/3·lx junto a ela (Eq. 12),
+calculada à parte da região sem parede (Figura 12, exemplo 3.18, laje L4).
+
 Flecha (item 3.10): momento de fissuração e Ma com a combinação rara (g + q),
 flecha com a quase permanente (g + ψ2·q), rigidez de Branson quando Ma > Mr,
 flecha diferida pelo fator αf e limite l/250 (2·l no balanço).
@@ -54,6 +63,21 @@ COEFICIENTES_FLECHA_FAIXA = {
 
 
 @dataclass
+class Parede:
+    """Parede apoiada sobre a laje."""
+    peso_especifico: float  # kN/m³ (13 para bloco cerâmico furado, NBR 6120)
+    espessura: float        # m, espessura final com revestimento
+    altura: float           # m
+    comprimento: float      # m, comprimento sobre a laje
+    paralela_ao_menor_vao: bool = True  # na laje armada em uma direção, paralela ao vão principal lx
+
+    @property
+    def peso(self) -> float:
+        """Peso total da parede (kN)."""
+        return self.peso_especifico * self.espessura * self.altura * self.comprimento
+
+
+@dataclass
 class DadosLaje:
     lx: float          # vão (m)
     ly: float          # vão (m)
@@ -73,6 +97,8 @@ class DadosLaje:
     x2: Vinculo = A
     y1: Vinculo = A
     y2: Vinculo = A
+    carga_borda_livre: float = 0.0  # kN/m na extremidade do balanço (NBR 6120/80: 2 kN/m)
+    parede: Parede | None = None
 
 
 @dataclass
@@ -85,8 +111,21 @@ class EsforcosFaixa:
     reacao_2: float
 
 
-def esforcos_faixa(p: float, vao: float, borda_1: Vinculo, borda_2: Vinculo) -> EsforcosFaixa:
-    """Esforços de uma faixa de 1 m com carga uniforme p (kN/m²) e vão em m."""
+def esforcos_faixa(
+    p: float, vao: float, borda_1: Vinculo, borda_2: Vinculo, carga_ponta: float = 0.0,
+) -> EsforcosFaixa:
+    """Esforços de uma faixa de 1 m com carga uniforme p (kN/m²) e vão em m.
+
+    `carga_ponta` (kN/m) é a carga linear na extremidade livre do balanço.
+    """
+    if carga_ponta:
+        if L not in (borda_1, borda_2):
+            raise ValueError("A carga linear na borda livre só se aplica à laje em balanço")
+        esf = esforcos_faixa(p, vao, borda_1, borda_2)
+        pl = carga_ponta * vao
+        if borda_1 == E:
+            return EsforcosFaixa(0.0, esf.negativo_1 - pl, 0.0, esf.reacao_1 + carga_ponta, 0.0)
+        return EsforcosFaixa(0.0, 0.0, esf.negativo_2 - pl, 0.0, esf.reacao_2 + carga_ponta)
     pl, pl2 = p * vao, p * vao ** 2
     match borda_1, borda_2:
         case (Vinculo.APOIADA, Vinculo.APOIADA):
@@ -178,6 +217,20 @@ class EsforcosBordaLivre:
 
 
 @dataclass
+class RegiaoParede:
+    """Região com carga de parede da laje armada em uma direção (largura 2/3·lx)."""
+    largura: float  # m
+    p: float        # carga total da região (kN/m²)
+    mx: float
+    mx_neg: float
+    reacoes: dict[str, float]  # kN/m nas bordas x1 e x2, ao longo da largura da região
+    positivo_x: SecaoArmada | None
+    negativo_x: SecaoArmada | None
+    distribuicao: armadura.ArmaduraLaje | None
+    flecha: ResultadoFlecha | None
+
+
+@dataclass
 class ResultadoLaje:
     lx: float
     ly: float
@@ -204,6 +257,8 @@ class ResultadoLaje:
     flecha: ResultadoFlecha | None = None
     avisos: list[str] = field(default_factory=list)
     borda_livre: EsforcosBordaLivre | None = None
+    g_parede: float = 0.0  # kN/m²: em toda a laje (duas direções) ou só na região com parede
+    regiao_parede: RegiaoParede | None = None
 
     @property
     def uma_direcao(self) -> bool:
@@ -325,6 +380,37 @@ def _flecha(
     )
 
 
+@dataclass
+class _Faixa:
+    esforcos: EsforcosFaixa
+    mx_neg: float
+    positivo: SecaoArmada | None
+    negativo: SecaoArmada | None
+    distribuicao: armadura.ArmaduraLaje | None
+    flecha: ResultadoFlecha
+
+
+def _faixa(dados: DadosLaje, p: float, lx: float, x1: Vinculo, x2: Vinculo, d: float, as_min: float) -> _Faixa:
+    """Dimensionamento da faixa de 1 m da laje armada em uma direção com a carga p (kN/m²)."""
+    esf = esforcos_faixa(p, lx, x1, x2, dados.carga_borda_livre)
+    positivo = _armar(esf.positivo, dados, d, as_min)
+    distribuicao = None
+    if positivo:
+        distribuicao = armadura.armadura_secundaria_laje(
+            positivo.flexao.as_adotada, as_min, dados.bitola_sec, ajustar_espacamento=True
+        )
+    mx_neg = min(esf.negativo_1, esf.negativo_2)
+    negativo = _armar(mx_neg, dados, d, as_min)
+    balanco = esf.positivo == 0
+    if balanco:  # a flecha não leva a carga linear da ponta (Bastos, 2005, item 3.18.6.2)
+        sem_ponta = esforcos_faixa(p, lx, x1, x2)
+        ma, secao = min(sem_ponta.negativo_1, sem_ponta.negativo_2), negativo
+    else:
+        ma, secao = esf.positivo, positivo
+    flecha_ = _flecha(dados, d, lx, p, ma, secao, COEFICIENTES_FLECHA_FAIXA[x1, x2], balanco=balanco)
+    return _Faixa(esf, mx_neg, positivo, negativo, distribuicao, flecha_)
+
+
 def _orientar(dados: DadosLaje) -> tuple[float, float, Vinculo, Vinculo, Vinculo, Vinculo]:
     """Garante lx ≤ ly, trocando também as bordas quando os vãos vêm invertidos."""
     if dados.lx <= dados.ly:
@@ -353,36 +439,62 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
     if dados.fck > FCK_MAX_FLECHA:
         avisos.append("A flecha usa as expressões de fct,m e Ecs para fck ≤ 50 MPa")
 
+    parede = dados.parede
+    if dados.carga_borda_livre < 0:
+        raise ValueError("A carga linear na borda livre não pode ser negativa")
+    if parede is not None and min(parede.peso_especifico, parede.espessura, parede.altura, parede.comprimento) < 0:
+        raise ValueError("Os dados da parede não podem ser negativos")
+    if parede is not None and parede.peso == 0:
+        parede = None
+
     if lambda_ > LIMITE_UMA_DIRECAO:
-        esf = esforcos_faixa(p, lx, x1, x2)
-        positivo = _armar(esf.positivo, dados, d, as_min)
-        distribuicao = None
-        if positivo:
-            distribuicao = armadura.armadura_secundaria_laje(
-                positivo.flexao.as_adotada, as_min, dados.bitola_sec, ajustar_espacamento=True
+        faixa = _faixa(dados, p, lx, x1, x2, d, as_min)
+        regiao, g_parede = None, 0.0
+        if parede is not None:
+            if not parede.paralela_ao_menor_vao:
+                raise ValueError(
+                    "Parede perpendicular ao vão principal da laje armada em uma direção: "
+                    "a carga é concentrada na faixa (Bastos, 2005, Figura 13) e ainda não é calculada"
+                )
+            g_parede = 3 * parede.peso / (2 * lx ** 2)  # Eq. 12: peso na faixa de largura 2/3·lx
+            p_parede = p + g_parede
+            fr = _faixa(dados, p_parede, lx, x1, x2, d, as_min)
+            regiao = RegiaoParede(
+                largura=2 / 3 * lx, p=p_parede, mx=fr.esforcos.positivo, mx_neg=fr.mx_neg,
+                reacoes={"x1": fr.esforcos.reacao_1, "x2": fr.esforcos.reacao_2},
+                positivo_x=fr.positivo, negativo_x=fr.negativo, distribuicao=fr.distribuicao, flecha=fr.flecha,
             )
-        mx_neg = min(esf.negativo_1, esf.negativo_2)
-        negativo = _armar(mx_neg, dados, d, as_min)
-        balanco = esf.positivo == 0
-        ma, secao = (mx_neg, negativo) if balanco else (esf.positivo, positivo)
-        flecha_ = _flecha(dados, d, lx, p, ma, secao, COEFICIENTES_FLECHA_FAIXA[x1, x2], balanco=balanco)
+            if 2 / 3 * lx > ly:
+                avisos.append("A região com parede (2/3·lx) é mais larga que a laje")
+        if dados.carga_borda_livre:
+            avisos.append("A carga linear na borda livre entra no dimensionamento, não na flecha (Bastos, 2005)")
         return ResultadoLaje(
             **comum,
             tipo="uma direção",
-            mx=esf.positivo, my=0.0, mx_neg=mx_neg, my_neg=0.0,
+            mx=faixa.esforcos.positivo, my=0.0, mx_neg=faixa.mx_neg, my_neg=0.0,
             # nas bordas y a carga é desprezada na laje armada em uma direção
-            reacoes={"x1": esf.reacao_1, "x2": esf.reacao_2, "y1": 0.0, "y2": 0.0},
-            positivo_x=positivo,
+            reacoes={"x1": faixa.esforcos.reacao_1, "x2": faixa.esforcos.reacao_2, "y1": 0.0, "y2": 0.0},
+            positivo_x=faixa.positivo,
             positivo_y=None,
-            negativo_x=negativo,
+            negativo_x=faixa.negativo,
             negativo_y=None,
-            distribuicao=distribuicao,
-            flecha=flecha_,
+            distribuicao=faixa.distribuicao,
+            flecha=faixa.flecha,
             avisos=avisos,
+            g_parede=g_parede,
+            regiao_parede=regiao,
         )
 
+    if dados.carga_borda_livre:
+        raise ValueError("A carga linear na borda livre só é calculada na laje em balanço armada em uma direção")
+    g_parede = parede.peso / (lx * ly) if parede is not None else 0.0  # Eq. 9: em toda a área
+    p += g_parede
+    comum["p"] = p
+
     if L in (x1, x2, y1, y2):
-        return _dimensionar_borda_livre(dados, comum, p, d, as_min, avisos)
+        res = _dimensionar_borda_livre(dados, comum, p, d, as_min, avisos)
+        res.g_parede = g_parede
+        return res
 
     tipo = tipo_bares(x1, x2, y1, y2)
     tabela = COEFICIENTES[tipo]
@@ -416,6 +528,7 @@ def dimensionar(dados: DadosLaje) -> ResultadoLaje:
         negativo_y=_armar(my_neg, dados, d, as_min),
         flecha=_flecha(dados, d, lx, p, ma, secao, alfa / 1200, alfa=alfa),
         avisos=avisos,
+        g_parede=g_parede,
     )
 
 

@@ -15,6 +15,8 @@ from .desenho import traco, texto
 MARGEM = 34             # espaço para as cotas e as reações fora da laje
 ESPACO_HACHURA = 9
 TAMANHO_HACHURA = 7
+LARGURA_ESTREITA = 110  # px: abaixo disso as reações laterais ficam em alturas diferentes
+DESNIVEL_REACOES = 8
 
 COR_LAJE = ft.Colors.ON_SURFACE
 COR_ENGASTE = ft.Colors.PRIMARY
@@ -60,8 +62,14 @@ def _borda(borda: str, vinculo: Vinculo, retangulo: tuple[float, float, float, f
 def planta(
     horizontal: float, vertical: float, bordas: dict[str, Vinculo], largura: float, altura: float,
     reacoes: dict[str, float] | None = None, centro: str = "",
+    regiao_parede: tuple[bool, float, dict[str, float]] | None = None,
 ) -> list[cv.Shape]:
-    """Contorno da laje em escala com os vínculos; com o resultado, mostra as reações (kN/m)."""
+    """Contorno da laje em escala com os vínculos; com o resultado, mostra as reações (kN/m).
+
+    `regiao_parede` = (faixa horizontal?, largura em m, reações da faixa por borda):
+    faixa central da laje armada em uma direção que recebe a carga da parede.
+    As reações da faixa ficam dentro dela e as da região sem parede, fora.
+    """
     com_cotas = horizontal > 0 and vertical > 0
     if not com_cotas:  # vão ainda não digitado: quadrado sem cotas
         horizontal = vertical = 1.0
@@ -73,6 +81,16 @@ def planta(
     formas: list[cv.Shape] = [
         cv.Rect(x0, y0, w, h, paint=ft.Paint(color=ft.Colors.with_opacity(0.08, COR_LAJE))),
     ]
+    faixa_horizontal, faixa = None, 0.0
+    if regiao_parede is not None and com_cotas:
+        faixa_horizontal, largura_m, _ = regiao_parede
+        cor = ft.Paint(color=ft.Colors.with_opacity(0.18, COR_REACAO))
+        if faixa_horizontal:
+            faixa = min(largura_m * escala, h)
+            formas.append(cv.Rect(x0, y0 + (h - faixa) / 2, w, faixa, paint=cor))
+        else:
+            faixa = min(largura_m * escala, w)
+            formas.append(cv.Rect(x0 + (w - faixa) / 2, y0, faixa, h, paint=cor))
     for borda in BORDAS:
         formas += _borda(borda, bordas[borda], retangulo)
 
@@ -83,16 +101,38 @@ def planta(
                 style=ft.TextStyle(size=11, color=ft.Colors.ON_SURFACE_VARIANT),
                 alignment=ft.Alignment.BOTTOM_CENTER, rotate=-1.5708),
     ]
+    if faixa_horizontal is not None:
+        # legenda fora da laje, ao lado da faixa
+        if faixa_horizontal:
+            formas.append(texto(x0 + w + TAMANHO_HACHURA + 4, y0 + h / 2, "parede", ft.Alignment.CENTER_LEFT, COR_REACAO))
+        else:
+            formas.append(texto(x0 + w / 2, y0 + h + TAMANHO_HACHURA + 4, "parede", ft.Alignment.TOP_CENTER, COR_REACAO))
     if centro:
-        formas.append(texto(x0 + w / 2, y0 + h / 2, centro, ft.Alignment.CENTER, COR_LAJE))
+        # com a faixa de parede no meio, o rótulo vai para a região sem parede
+        yc = y0 + h - (h - faixa) / 4 if faixa_horizontal else y0 + h / 2
+        formas.append(texto(x0 + w / 2, yc, centro, ft.Alignment.CENTER, COR_LAJE))
     if reacoes:
         recuo = 6
+        # laje estreita: as reações esquerda e direita sobem e descem para não se encostarem
+        desnivel = DESNIVEL_REACOES if w < LARGURA_ESTREITA else 0
         posicoes = {
-            "esquerda": (x0 + recuo, y0 + h / 2, ft.Alignment.CENTER_LEFT),
-            "direita": (x0 + w - recuo, y0 + h / 2, ft.Alignment.CENTER_RIGHT),
+            "esquerda": (x0 + recuo, y0 + h / 2 - desnivel, ft.Alignment.CENTER_LEFT),
+            "direita": (x0 + w - recuo, y0 + h / 2 + desnivel, ft.Alignment.CENTER_RIGHT),
             "superior": (x0 + w / 2, y0 + recuo, ft.Alignment.TOP_CENTER),
             "inferior": (x0 + w / 2, y0 + h - recuo, ft.Alignment.BOTTOM_CENTER),
         }
+        if faixa_horizontal is not None:
+            # região sem parede: a meia altura do trecho entre a faixa e a borda
+            fora = (h - faixa) / 4 if faixa_horizontal else (w - faixa) / 4
+            for borda in ("esquerda", "direita") if faixa_horizontal else ("superior", "inferior"):
+                x, y, alinhamento = posicoes[borda]
+                if faixa_horizontal:
+                    posicoes[borda] = (x, y - h / 2 + fora, alinhamento)
+                else:
+                    posicoes[borda] = (x0 + fora, y, alinhamento)
+                valor = regiao_parede[2].get(borda)
+                if valor:
+                    formas.append(texto(x, y, formatar(valor, 2), alinhamento, COR_REACAO))
         for borda, (x, y, alinhamento) in posicoes.items():
             if reacoes.get(borda):
                 formas.append(texto(x, y, formatar(reacoes[borda], 2), alinhamento, COR_REACAO))

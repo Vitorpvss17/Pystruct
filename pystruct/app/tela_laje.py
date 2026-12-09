@@ -19,13 +19,21 @@ MATERIAIS = [
     Entrada("c", "Cobrimento c", "cm"),
     Entrada("ca", "Aço CA", "kgf/mm²", "50"),
     Entrada("fck", "fck", "MPa"),
-    Entrada("revestimento", "Revestimento e paredes", "kN/m²"),
+    Entrada("revestimento", "Revestimento e piso", "kN/m²"),
     Entrada("acidental", "Carga acidental", "kN/m²"),
 ]
 ARMADURA = [
     Entrada("bitola", "Bitola principal", "mm"),
     Entrada("bitola_sec", "Bitola de distribuição", "mm"),
 ]
+CARGAS_EXTRAS = [
+    Entrada("carga_borda_livre", "Carga linear na borda livre (balanço)", "kN/m", "0"),
+    Entrada("parede_peso_especifico", "Peso específico da parede", "kN/m³", "13"),
+    Entrada("parede_espessura", "Espessura da parede", "cm", "13"),
+    Entrada("parede_altura", "Altura da parede", "m", "2,8"),
+    Entrada("parede_comprimento", "Comprimento da parede sobre a laje", "m", "0"),
+]
+NOMES_DIRECAO_PAREDE = {"menor": "Paralela ao menor vão", "maior": "Paralela ao maior vão"}
 FLECHA = [
     Entrada("psi2", "ψ2 (quase permanente)", "", "0,3"),
     Entrada("idade_carga", "Idade ao receber a carga", "meses", "1"),
@@ -80,12 +88,20 @@ class TelaLaje:
             col=COLUNAS_CAMPO,
         )
 
+        self.direcao_parede = ft.Dropdown(
+            label="Direção da parede",
+            value="menor",
+            options=[ft.DropdownOption(key=k, text=nome) for k, nome in NOMES_DIRECAO_PAREDE.items()],
+            col=COLUNAS_CAMPO,
+        )
+
         formulario = ft.Column(
             [
                 secao("Geometria", geometria),
                 secao("Vínculos das bordas", list(self.vinculos.values())),
                 self.planta,
                 secao("Materiais e cargas", self._criar_campos(MATERIAIS)),
+                secao("Carga na borda do balanço e parede", [*self._criar_campos(CARGAS_EXTRAS), self.direcao_parede]),
                 secao("Armadura", self._criar_campos(ARMADURA)),
                 secao("Flecha", [*self._criar_campos(FLECHA), self.agregado]),
                 ft.FilledButton("Calcular", icon=ft.Icons.CALCULATE, on_click=self.calcular),
@@ -133,9 +149,16 @@ class TelaLaje:
                 centro = f"caso {self.res.tipo}"
             else:
                 centro = f"tipo {self.res.tipo}"
+        regiao = None
+        if self.res is not None and self.res.regiao_parede is not None:
+            # a faixa com parede atravessa o vão lx; horizontal quando lx é o vão horizontal
+            invertida = self._vao("horizontal") > self._vao("vertical")
+            nomes = bordas_do_resultado(invertida)
+            r = self.res.regiao_parede
+            regiao = (not invertida, r.largura, {nomes[k]: v for k, v in r.reacoes.items()})
         return desenho_laje.planta(
             self._vao("horizontal"), self._vao("vertical"), self.bordas(), largura, altura,
-            reacoes=self.reacoes_desenho, centro=centro,
+            reacoes=self.reacoes_desenho, centro=centro, regiao_parede=regiao,
         )
 
     def _entrada_alterada(self, _=None) -> None:
@@ -153,8 +176,16 @@ class TelaLaje:
             return
         bordas = self.bordas()
         horizontal, vertical = valores.pop("horizontal"), valores.pop("vertical")
+        parede = laje.Parede(
+            peso_especifico=valores.pop("parede_peso_especifico"),
+            espessura=valores.pop("parede_espessura") / 100,
+            altura=valores.pop("parede_altura"),
+            comprimento=valores.pop("parede_comprimento"),
+            paralela_ao_menor_vao=self.direcao_parede.value == "menor",
+        )
         dados = laje.DadosLaje(
             lx=horizontal, ly=vertical, **valores, alfa_agregado=flecha.AGREGADOS[self.agregado.value],
+            parede=parede,
             x1=bordas["esquerda"], x2=bordas["direita"], y1=bordas["inferior"], y2=bordas["superior"],
         )
         try:
@@ -184,12 +215,19 @@ class TelaLaje:
             classificacao = f"Duas direções, borda livre, caso {res.tipo} (λ = {formatar(b.lambda_, 2)})"
         else:
             classificacao = f"Duas direções, tipo {res.tipo} (λ = {formatar(res.lambda_, 2)})"
+        r = res.regiao_parede
         linhas = [
             Linha("Laje armada em", classificacao),
             Linha("Peso próprio", res.peso_proprio, "kN/m²", casas=2),
+        ]
+        if res.g_parede and r is None:
+            linhas.append(Linha("Carga da parede (em toda a área)", res.g_parede, "kN/m²", casas=2))
+        linhas += [
             Linha("Carga total p", res.p, "kN/m²", casas=2),
             Linha("Altura útil d", res.d, "cm", casas=2),
         ]
+        if r is not None:
+            linhas.append(Linha("Região sem parede", ""))
         if b is not None:
             linhas += self._linhas_borda_livre(b, nomes)
         secoes = [
@@ -208,6 +246,8 @@ class TelaLaje:
             linhas.append(Linha(f"Reação na borda {nomes[chave]}", res.reacoes[chave], "kN/m", casas=2))
         if res.flecha is not None:
             linhas += self._linhas_flecha(res.flecha)
+        if r is not None:
+            linhas += self._linhas_regiao_parede(r, res.g_parede, dir_x, nomes)
         linhas += [Linha("Atenção", aviso, alerta=True) for aviso in res.avisos]
         return linhas
 
@@ -226,6 +266,32 @@ class TelaLaje:
             linhas.append(Linha("Xr (ponta da borda livre) / Xx (lateral)", par(b.xr, b.xx)))
         if b.xy:
             linhas.append(Linha("Xy (borda oposta)", b.xy, "kN·m/m", casas=2))
+        return linhas
+
+    @classmethod
+    def _linhas_regiao_parede(
+        cls, r: laje.RegiaoParede, g_parede: float, dir_x: str, nomes: dict[str, str],
+    ) -> list[Linha]:
+        """Faixa de largura 2/3·lx com a carga da parede (Bastos, 2005, Figura 12)."""
+        linhas = [
+            Linha("Região com parede", ""),
+            Linha("Com parede: largura (2/3·lx)", r.largura, "m", casas=2),
+            Linha("Com parede: carga da parede", g_parede, "kN/m²", casas=2),
+            Linha("Com parede: carga total p", r.p, "kN/m²", casas=2),
+        ]
+        for nome, s in ((f"Com parede, positivo {dir_x}", r.positivo_x),
+                        (f"Com parede, negativo {nomes['x1']}/{nomes['x2']}", r.negativo_x)):
+            if s is not None:
+                linhas += cls._linhas_secao(nome, s)
+        if r.distribuicao is not None:
+            linhas.append(Linha("Com parede: armadura de distribuição", r.distribuicao.descricao(),
+                                alerta=not r.distribuicao.permitido))
+        for chave in ("x1", "x2"):
+            linhas.append(Linha(f"Com parede: reação na borda {nomes[chave]}", r.reacoes[chave], "kN/m", casas=2))
+        if r.flecha is not None:
+            linhas += [Linha(f"Com parede, {l.rotulo[0].lower()}{l.rotulo[1:]}" if l.rotulo != "Atenção" else l.rotulo,
+                             l.valor, l.unidade, l.casas, l.alerta)
+                       for l in cls._linhas_flecha(r.flecha)]
         return linhas
 
     @staticmethod
