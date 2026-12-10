@@ -7,6 +7,7 @@ from ..calculo import detalhamento_laje, flecha, laje
 from ..calculo.laje import SecaoArmada, Vinculo
 from ..export import autocad
 from ..formatacao import formatar, ler_numero
+from ..historico.laje import historico_laje
 from . import desenho_laje
 from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, salvar_texto,
                           secao)
@@ -235,7 +236,7 @@ class TelaLaje:
         self.botao_autocad.disabled = not self.posicoes
         self.cartao_armacao.visible = bool(self.posicoes)
         self.armacao.atualizar()
-        self.resultado.mostrar(linhas)
+        self.resultado.mostrar(linhas, historico_laje(dados, res, self.posicoes))
 
     @staticmethod
     def _linhas_quadro(posicoes: list[detalhamento_laje.Posicao]) -> list[Linha]:

@@ -6,6 +6,8 @@ import flet as ft
 from ..calculo import escada, rampa
 from ..calculo.laje_inclinada import SecaoLaje
 from ..formatacao import formatar
+from ..historico import Etapa
+from ..historico.inclinada import historico_escada, historico_rampa
 from .componentes import CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, secao
 
 ESPESSURA = [Entrada("espessura", "Espessura da laje", "cm")]
@@ -83,6 +85,9 @@ class TelaLajeInclinada:
     def linhas_geometria(self, res: SecaoLaje) -> list[Linha]:
         return []
 
+    def passo_a_passo(self, valores: dict, res: SecaoLaje) -> list[Etapa]:
+        return []
+
     @staticmethod
     def linha_area_aco(res: SecaoLaje) -> Linha:
         fl = res.flexao
@@ -96,8 +101,9 @@ class TelaLajeInclinada:
         if valores is None:
             self.resultado.mostrar_erro("Corrija os campos marcados.")
             return
+        valores = {**valores, **self.valores_extras()}
         try:
-            res = self.dimensionar({**valores, **self.valores_extras()})
+            res = self.dimensionar(valores)
         except (ValueError, ZeroDivisionError) as erro:
             self.resultado.mostrar_erro(str(erro))
             return
@@ -113,7 +119,7 @@ class TelaLajeInclinada:
             self.linha_area_aco(res),
             Linha("Armadura principal", res.principal.descricao(), alerta=not res.principal.permitido),
             Linha("Armadura secundária", res.secundaria.descricao(), alerta=not res.secundaria.permitido),
-        ])
+        ], self.passo_a_passo(valores, res))
 
 
 class TelaRampa(TelaLajeInclinada):
@@ -128,6 +134,9 @@ class TelaRampa(TelaLajeInclinada):
 
     def linhas_geometria(self, res: rampa.ResultadoRampa) -> list[Linha]:
         return [Linha("Espessura na vertical", res.altura_vertical, "cm")]
+
+    def passo_a_passo(self, valores: dict, res: rampa.ResultadoRampa) -> list[Etapa]:
+        return historico_rampa(rampa.DadosRampa(**valores), res)
 
 
 class TelaEscada(TelaLajeInclinada):
@@ -156,3 +165,6 @@ class TelaEscada(TelaLajeInclinada):
             Linha("h1 - espessura na vertical", res.h1, "cm"),
             Linha("hm - espessura média", res.hm, "cm"),
         ]
+
+    def passo_a_passo(self, valores: dict, res: escada.ResultadoEscada) -> list[Etapa]:
+        return historico_escada(escada.DadosEscada(**valores), res)

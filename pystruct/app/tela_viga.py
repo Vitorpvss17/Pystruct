@@ -9,9 +9,10 @@ import flet as ft
 from ..calculo import armadura, cisalhamento, flecha, flecha_viga, viga, viga_continua
 from ..export import autocad, memoria
 from ..formatacao import formatar
+from ..historico.viga import historico_analise, historico_secao
 from . import desenho_viga
-from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, linha_erro, salvar_texto,
-                          secao)
+from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, PainelHistorico,
+                          ler_campos, linha_erro, salvar_texto, secao)
 from .desenho import Desenho
 from .tela_laje import NOMES_AGREGADO
 
@@ -136,6 +137,7 @@ class PaginaAnalise:
         self.escolha_momento = ft.Dropdown(label="Momento para dimensionar", expand=True)
         self.escolha_cortante = ft.Dropdown(label="Cortante para os estribos", expand=True)
         self.saida = ft.Column(spacing=16)
+        self.historico = PainelHistorico()
         self.raiz = _pagina([
             ft.ResponsiveRow(
                 [
@@ -176,6 +178,7 @@ class PaginaAnalise:
     def limpar_resultado(self) -> None:
         self.resultado, self.momentos, self.cortantes = None, {}, {}
         self.botao_memoria.disabled = True
+        self.historico.mostrar(None)
         self.saida.controls = [ft.Text("Preencha os dados e clique em Calcular.", color=ft.Colors.ON_SURFACE_VARIANT)]
 
     def mostrar_erro(self, mensagem: str) -> None:
@@ -229,6 +232,7 @@ class PaginaAnalise:
 
         self.resultado, self.erro = res, None
         self.botao_memoria.disabled = False
+        self.historico.mostrar(historico_analise(res, secao_["E"], secao_["I"]))
         self.tabela.rows = self._linhas_tabela(res)
         self.diagrama.atualizar()
         self.diagrama_v.atualizar()
@@ -270,6 +274,7 @@ class PaginaAnalise:
                  ft.FilledTonalButton("Dimensionar", icon=ft.Icons.ARROW_FORWARD, on_click=self.enviar_esforcos)],
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
+            self.historico,
         ]
 
     def enviar_esforcos(self, _=None) -> None:
@@ -284,7 +289,8 @@ class PaginaAnalise:
 
     async def salvar_memoria(self, _=None) -> None:
         if self.resultado is not None:
-            await salvar_texto("memoria_viga.txt", memoria.memoria_viga_continua(self.resultado))
+            await salvar_texto("memoria_viga.txt",
+                               memoria.memoria_viga_continua(self.resultado, self.historico.etapas))
 
 
 DADOS_SECAO = [
@@ -453,7 +459,7 @@ class PaginaDimensionamento:
                 modelo=modelo, theta=theta.get("theta", 45.0),
                 reducao=cisalhamento.reducao_apoio(reducao["q"], reducao["largura"], res.d) if reducao else 0.0,
             ) if vk else None
-            res_flecha = self._flecha(dados, res, flecha_lida) if flecha_lida else None
+            res_flecha, dados_flecha = self._flecha(dados, res, flecha_lida) if flecha_lida else (None, None)
         except (ValueError, ZeroDivisionError) as erro:
             self._falhou(str(erro))
             return
@@ -482,21 +488,27 @@ class PaginaDimensionamento:
             Linha(self._titulo_cortante(estribos), ""),
             *self._linhas_estribos(dados, valores, estribos),
             *self._linhas_flecha(res_flecha),
-        ])
+        ], historico_secao(
+            dados, res,
+            (vk["vk"], valores["ca_estribo"], int(valores["ramos"]), estribos,
+             (reducao["q"], reducao["largura"]) if reducao else None) if estribos else None,
+            (res_flecha, dados_flecha, *self.analise_flecha) if res_flecha else None,
+        ))
 
     def _flecha(
         self, dados: viga.DadosSecaoViga, res: viga.ResultadoSecaoViga, lidos: dict[str, float],
-    ) -> flecha_viga.ResultadoFlechaViga:
+    ) -> tuple[flecha_viga.ResultadoFlechaViga, flecha_viga.DadosFlechaViga]:
         analise, vao = self.analise_flecha
         area = armadura.area_barra(dados.bitola)
         as_comp = res.n_barras_comp * area if res.flexao.armadura_dupla else lidos["porta_estribo"]
-        return flecha_viga.verificar(analise, vao, flecha_viga.DadosFlechaViga(
+        dados_flecha = flecha_viga.DadosFlechaViga(
             fck=dados.fck, base=dados.base, altura=dados.altura, d=res.d,
             as_tracao=res.distribuicao.n_barras * area, as_comp=as_comp, d_linha=res.d_linha, ca=dados.ca,
             alfa_agregado=flecha.AGREGADOS[self.agregado.value], psi2=lidos["psi2"],
             fracao_variavel=lidos["variavel"] / 100, idade_carga=lidos["idade_carga"],
             limite_flecha=lidos["limite_flecha"],
-        ))
+        )
+        return flecha_viga.verificar(analise, vao, dados_flecha), dados_flecha
 
     def _linhas_flecha(self, f: flecha_viga.ResultadoFlechaViga | None) -> list[Linha]:
         if f is None:

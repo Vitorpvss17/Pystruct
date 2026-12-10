@@ -7,6 +7,7 @@ import flet as ft
 
 from ..export import memoria
 from ..formatacao import formatar, ler_numero
+from ..historico import Etapa, Passo
 
 # largura de cada campo na grade de 12 colunas: 1 por linha no celular, 2 no tablet, 3 no desktop
 COLUNAS_CAMPO = {"xs": 12, "sm": 6, "lg": 4}
@@ -131,6 +132,93 @@ def entradas_do_formulario(raiz: ft.Control) -> list[tuple[str, str]]:
             if e[1] or (i + 1 < len(entradas) and entradas[i + 1][1])]
 
 
+def _controle_passo(numero: str, passo: Passo) -> ft.Control:
+    cor = ft.Colors.ERROR if passo.alerta else None
+    textos: list[ft.Control] = [ft.Text(f"{numero} {passo.titulo}", weight=ft.FontWeight.W_500, color=cor)]
+    if passo.formula:
+        textos.append(ft.Text(passo.formula, color=ft.Colors.ON_SURFACE_VARIANT, selectable=True))
+    if passo.calculo:
+        textos.append(ft.Text(passo.calculo, selectable=True))
+    if passo.resultado:
+        textos.append(ft.Text(passo.resultado, weight=ft.FontWeight.BOLD, color=cor or ft.Colors.PRIMARY,
+                              selectable=True))
+    if passo.nota:
+        textos.append(ft.Text(passo.nota, italic=True, size=12, color=ft.Colors.ON_SURFACE_VARIANT))
+    return ft.Container(ft.Column(textos, spacing=2), padding=ft.Padding.only(left=8, bottom=8))
+
+
+ETAPAS_ABERTAS = 12  # acima disso (pavimento) as etapas começam fechadas
+
+
+def _aberto(e: ft.Event) -> bool:
+    return e.data in (True, "true")
+
+
+class _TileEtapa(ft.ExpansionTile):
+    """Uma etapa do histórico; os passos só viram controles quando ela é aberta."""
+
+    def __init__(self, numero: int, etapa: Etapa, aberta: bool):
+        super().__init__(
+            title=f"{numero}. {etapa.titulo}",
+            expanded=aberta,
+            dense=True,
+            expanded_cross_axis_alignment=ft.CrossAxisAlignment.START,
+            expanded_alignment=ft.Alignment.CENTER_LEFT,
+            on_change=self._alternar,
+        )
+        self.numero, self.etapa = numero, etapa
+        if aberta:
+            self.montar()
+
+    def montar(self) -> None:
+        if not self.controls:
+            self.controls = [_controle_passo(f"{self.numero}.{j}", passo)
+                             for j, passo in enumerate(self.etapa.passos, 1)]
+
+    def _alternar(self, e: ft.Event) -> None:
+        self.expanded = _aberto(e)
+        if self.expanded:
+            self.montar()
+
+
+class PainelHistorico(ft.ExpansionTile):
+    """Histórico de cálculo expansível: uma seção por etapa, com os passos numerados.
+
+    Os controles são montados só quando o painel (e cada etapa) é aberto: o
+    histórico de um pavimento passa de cem etapas.
+    """
+
+    def __init__(self):
+        super().__init__(
+            title="Histórico de cálculo",
+            subtitle="Passo a passo, com as fórmulas e os valores",
+            leading=ft.Icons.HISTORY_EDU,
+            controls_padding=ft.Padding.only(left=8, right=8, bottom=8),
+            expanded_cross_axis_alignment=ft.CrossAxisAlignment.START,
+            expanded_alignment=ft.Alignment.CENTER_LEFT,
+            on_change=self._alternar,
+            visible=False,
+        )
+        self.etapas: list[Etapa] = []
+
+    def mostrar(self, etapas: list[Etapa] | None) -> None:
+        self.etapas = etapas or []
+        self.visible = bool(self.etapas)
+        self.controls = []
+        if self.expanded:
+            self.montar()
+
+    def montar(self) -> None:
+        if not self.controls:
+            abertas = len(self.etapas) <= ETAPAS_ABERTAS
+            self.controls = [_TileEtapa(i, etapa, abertas) for i, etapa in enumerate(self.etapas, 1)]
+
+    def _alternar(self, e: ft.Event) -> None:
+        self.expanded = _aberto(e)
+        if self.expanded:
+            self.montar()
+
+
 @dataclass(frozen=True)
 class Memoria:
     """O que a memória de cálculo de uma tela precisa além dos campos e resultados."""
@@ -154,10 +242,11 @@ class CartaoResultado(ft.Card):
             "Salvar memória de cálculo", icon=ft.Icons.SAVE_ALT, on_click=self.salvar_memoria,
             visible=memoria_calculo is not None,
         )
+        self.historico = PainelHistorico()
         super().__init__(
             content=ft.Container(
                 ft.Column([ft.Text("Resultados", theme_style=ft.TextThemeStyle.TITLE_MEDIUM), self.lista,
-                           self.botao_memoria]),
+                           self.historico, self.botao_memoria]),
                 padding=16,
             ),
         )
@@ -168,16 +257,20 @@ class CartaoResultado(ft.Card):
         self.linhas: list[Linha] = []
         self.erro: str | None = None
         self.botao_memoria.disabled = True
+        self.historico.mostrar(None)
 
-    def mostrar(self, linhas: list[Linha]) -> None:
+    def mostrar(self, linhas: list[Linha], historico: list[Etapa] | None = None) -> None:
+        """Mostra os resultados e, se houver, o histórico de cálculo (passo a passo)."""
         self.linhas, self.erro = linhas, None
         self.lista.controls = [self._linha(linha) for linha in linhas]
         self.botao_memoria.disabled = False
+        self.historico.mostrar(historico)
 
     def mostrar_erro(self, mensagem: str) -> None:
         self.linhas, self.erro = [], mensagem
         self.lista.controls = [linha_erro(mensagem)]
         self.botao_memoria.disabled = True
+        self.historico.mostrar(None)
 
     def texto_memoria(self) -> str:
         if self.memoria is None or not self.linhas:
@@ -186,7 +279,7 @@ class CartaoResultado(ft.Card):
         resultados = [(l.rotulo, "" if l.valor == "" and not l.unidade else l.texto(), l.alerta)
                       for l in self.linhas]
         return memoria.memoria_dimensionamento(self.memoria.titulo, entradas, resultados,
-                                               list(self.memoria.referencias))
+                                               list(self.memoria.referencias), self.historico.etapas)
 
     async def salvar_memoria(self, _=None) -> None:
         if self.linhas:
