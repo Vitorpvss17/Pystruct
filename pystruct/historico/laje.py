@@ -1,7 +1,8 @@
 """Histórico da laje maciça e do pavimento de lajes."""
 from __future__ import annotations
 
-from ..calculo import armadura, detalhamento_laje, flexao, laje, materiais, pavimento, tabelas_borda_livre
+from ..calculo import (armadura, detalhamento_laje, detalhamento_pavimento, flexao, laje, materiais, pavimento,
+                       tabelas_borda_livre)
 from ..calculo.laje import A, E, FAIXA, FATOR_AS_MIN_POSITIVA_DUAS_DIRECOES, L, SecaoArmada, Vinculo
 from ..calculo.tabelas_bares import COEFICIENTES
 from .base import Etapa, Passo, eq, milhar, n, prefixar
@@ -296,57 +297,129 @@ def historico_laje(dados: laje.DadosLaje, res: laje.ResultadoLaje,
     return etapas
 
 
+def _passos_lb(dados: laje.DadosLaje) -> list[Passo]:
+    fctd = 0.21 * dados.fck ** (2 / 3) / materiais.GAMA_C / 10
+    eta1 = detalhamento_laje.ETA1.get(int(dados.ca), 0)
+    fbd = eta1 * fctd * (1.0 if dados.bitola < 32 else (132 - dados.bitola) / 100)
+    lb = detalhamento_laje.comprimento_ancoragem(dados.bitola, dados.fck, dados.ca)
+    return [
+        eq("Resistência de aderência", "fbd", "η1 · η2 · η3 · fctd ; fctd = 0,21 · fck^(2/3) / γc",
+           f"{n(eta1, 2)} · 1,0 · 1,0 · {n(fctd, 4)}", fbd, "kN/cm²", 4,
+           nota="NBR 6118, 9.3.2.1 (boa aderência)"),
+        eq("Comprimento de ancoragem básico", "lb", "(φ / 4) · fyd / fbd",
+           f"({n(dados.bitola / 10, 2)} / 4) · {n(materiais.fyd(dados.ca), 3)} / {n(fbd, 4)}", lb, "cm", 1,
+           nota="NBR 6118, 9.4.2.4 (Bastos, 2005, Eq. 64)"),
+    ]
+
+
+def _passo_lb_nec(s: SecaoArmada, dados: laje.DadosLaje) -> Passo:
+    lb = detalhamento_laje.comprimento_ancoragem(dados.bitola, dados.fck, dados.ca)
+    as_ef = s.armadura.n_barras * armadura.area_barra(dados.bitola)
+    lb_nec = detalhamento_laje.ancoragem_necessaria(s, dados.bitola, dados.fck, dados.ca)
+    return eq(f"Ancoragem necessária (X = {n(s.mk, 2)} kN·m/m)", "lb,nec",
+              "máx(0,7 · lb · As,calc / As,ef ; 0,3 · lb ; 10φ ; 10 cm)",
+              f"máx(0,7 · {n(lb, 1)} · {n(s.flexao.as_adotada, 3)} / {n(as_ef, 3)} ; {n(0.3 * lb, 1)} ; "
+              f"{n(dados.bitola, 1)} ; 10)", lb_nec, "cm", 1, nota="Bastos (2005), Eq. 58 e 59 (com gancho)")
+
+
+def _passos_massa(posicoes: list[detalhamento_laje.Posicao]) -> Passo:
+    massas = detalhamento_laje.massa_por_bitola(posicoes)
+    return Passo("Massa de aço", "m = quantidade · C · Aφ · 7850 kg/m³",
+                 resultado=" ; ".join(f"ø{n(b, 1)}: {n(m, 1)} kg" for b, m in massas.items())
+                 + f" ; total = {n(sum(massas.values()), 1)} kg")
+
+
+def _passo_posicao(p: detalhamento_laje.Posicao) -> Passo:
+    g1, g2 = p.ganchos
+    if g1 or g2:
+        comprimento = f"C = reto + ganchos = {n(p.reto, 1)} + {n(g1, 1)} + {n(g2, 1)}"
+    else:
+        comprimento = "C = vão efetivo"
+    return Passo(f"N{p.numero}: {p.descricao}", "quantidade = ⌊largura da faixa / s⌋",
+                 comprimento + f" = {n(p.comprimento, 1)} cm",
+                 f"{p.quantidade} ø{n(p.bitola, 1)} c/ {n(p.espacamento, 1)} cm ; massa = {n(p.massa, 2)} kg")
+
+
 def _etapa_detalhamento(dados: laje.DadosLaje, res: laje.ResultadoLaje,
                         posicoes: list[detalhamento_laje.Posicao]) -> Etapa:
     passos = []
     negativas = [s for s in (res.negativo_x, res.negativo_y,
                              res.regiao_parede.negativo_x if res.regiao_parede else None) if s is not None]
     if negativas:
-        fctd = 0.21 * dados.fck ** (2 / 3) / materiais.GAMA_C / 10
-        eta1 = detalhamento_laje.ETA1.get(int(dados.ca), 0)
-        fbd = eta1 * fctd * (1.0 if dados.bitola < 32 else (132 - dados.bitola) / 100)
-        lb = detalhamento_laje.comprimento_ancoragem(dados.bitola, dados.fck, dados.ca)
-        passos += [
-            eq("Resistência de aderência", "fbd", "η1 · η2 · η3 · fctd ; fctd = 0,21 · fck^(2/3) / γc",
-               f"{n(eta1, 2)} · 1,0 · 1,0 · {n(fctd, 4)}", fbd, "kN/cm²", 4,
-               nota="NBR 6118, 9.3.2.1 (boa aderência)"),
-            eq("Comprimento de ancoragem básico", "lb", "(φ / 4) · fyd / fbd",
-               f"({n(dados.bitola / 10, 2)} / 4) · {n(materiais.fyd(dados.ca), 3)} / {n(fbd, 4)}", lb, "cm", 1,
-               nota="NBR 6118, 9.4.2.4 (Bastos, 2005, Eq. 64)"),
-        ]
+        passos += _passos_lb(dados)
         for s in negativas:
-            as_ef = s.armadura.n_barras * armadura.area_barra(dados.bitola)
             lb_nec = detalhamento_laje.ancoragem_necessaria(s, dados.bitola, dados.fck, dados.ca)
             passos += [
-                eq(f"Ancoragem necessária (X = {n(s.mk, 2)} kN·m/m)", "lb,nec",
-                   "máx(0,7 · lb · As,calc / As,ef ; 0,3 · lb ; 10φ ; 10 cm)",
-                   f"máx(0,7 · {n(lb, 1)} · {n(s.flexao.as_adotada, 3)} / {n(as_ef, 3)} ; {n(0.3 * lb, 1)} ; "
-                   f"{n(dados.bitola, 1)} ; 10)", lb_nec, "cm", 1, nota="Bastos (2005), Eq. 58 e 59 (com gancho)"),
+                _passo_lb_nec(s, dados),
                 eq("Extensão da negativa para cada lado do apoio", "a", "0,25 · lx + lb,nec",
                    f"0,25 · {n(res.lx * 100, 1)} + {n(lb_nec, 1)}", 0.25 * res.lx * 100 + lb_nec, "cm", 1,
                    nota="Bastos (2005), Figura 28, Eq. 63"),
             ]
         passos.append(eq("Gancho das negativas", "g", "h − 2c", f"{n(dados.espessura, 1)} − 2 · {n(dados.c, 2)}",
                          max(dados.espessura - 2 * dados.c, 0.0), "cm", 1))
-    for p in posicoes:
-        comprimento = (f"C = reto + 2 · gancho = {n(p.reto, 1)} + 2 · {n(p.gancho, 1)}" if p.gancho
-                       else "C = vão efetivo")
-        passos.append(Passo(f"N{p.numero}: {p.descricao}",
-                            "quantidade = ⌊largura da faixa / s⌋",
-                            comprimento + f" = {n(p.comprimento, 1)} cm",
-                            f"{p.quantidade} ø{n(p.bitola, 1)} c/ {n(p.espacamento, 1)} cm ; "
-                            f"massa = {n(p.massa, 2)} kg"))
-    massas = detalhamento_laje.massa_por_bitola(posicoes)
-    passos.append(Passo("Massa de aço", "m = quantidade · C · Aφ · 7850 kg/m³",
-                        resultado=" ; ".join(f"ø{n(b, 1)}: {n(m, 1)} kg" for b, m in massas.items())
-                        + f" ; total = {n(sum(massas.values()), 1)} kg"))
+    passos += [_passo_posicao(p) for p in posicoes]
+    passos.append(_passos_massa(posicoes))
     return Etapa("Detalhamento da armação", passos)
+
+
+def _etapas_armacao_pavimento(lajes: list[pavimento.LajePavimento],
+                              armacao: detalhamento_pavimento.ArmacaoPavimento) -> list[Etapa]:
+    por_nome = {lp.nome: lp for lp in lajes}
+    negativas = []
+    if armacao.negativas:
+        negativas += _passos_lb(por_nome[armacao.negativas[0].laje_armadura].dados)
+    for neg in armacao.negativas:
+        c, p = neg.compatibilizacao, neg.posicao
+        dados = por_nome[neg.laje_armadura].dados
+        g1, g2 = p.ganchos
+        negativas += [
+            Passo(f"N{p.numero}: {p.descricao}", resultado=f"trecho comum de {n(c.inicio, 2)} a {n(c.fim, 2)} m ; "
+                                                          f"armadura da laje de menor d ({neg.laje_armadura})"),
+            eq("Maior dos menores vãos das duas lajes", "lx", "máx(lx1 ; lx2)", "", neg.lx, "cm", 1,
+               nota="Bastos (2005), Eq. 63"),
+            _passo_lb_nec(c.secao, dados),
+            eq("Extensão da negativa", "a", "0,25 · lx + lb,nec", f"0,25 · {n(neg.lx, 1)} + {n(neg.lb_nec, 1)}",
+               neg.extensao, "cm", 1),
+        ]
+        if neg.balanco:
+            lp = por_nome[neg.balanco]
+            l_bal = lp.dados.lx if lp.dados.lx <= lp.dados.ly else lp.dados.ly
+            negativas.append(eq(f"Trecho reto: da ponta do balanço {neg.balanco} até dentro da vizinha", "reto",
+                                "(l − c) + máx(l ; a)",
+                                f"({n(l_bal * 100, 1)} − {n(lp.dados.c, 2)}) + máx({n(l_bal * 100, 1)} ; "
+                                f"{n(neg.extensao, 1)})", p.reto, "cm", 1, nota="Bastos (2005), Figura 63 (N13)"))
+        else:
+            negativas.append(eq("Trecho reto (arranjo 3, barras iguais alternadas)", "reto", "1,5 · a",
+                                f"1,5 · {n(neg.extensao, 1)}", p.reto, "cm", 1,
+                                nota="Bastos (2005), Figura 28 e Eq. 65"))
+        negativas += [
+            eq("Comprimento da barra", "C", "reto + ganchos (h − 2c de cada laje)",
+               f"{n(p.reto, 1)} + {n(g1, 1)} + {n(g2, 1)}", p.comprimento, "cm", 1),
+            eq("Quantidade", "n", "⌊trecho comum / s⌋",
+               f"⌊{n((c.fim - c.inicio) * 100, 1)} / {n(p.espacamento, 1)}⌋", f"{p.quantidade} barras"),
+        ]
+    etapas = []
+    if negativas:
+        etapas.append(Etapa("Armação - negativas nas bordas comuns", negativas))
+    comuns = {id(neg.posicao) for neg in armacao.negativas}
+    demais = [p for p in armacao.posicoes if id(p) not in comuns]
+    if demais:
+        etapas.append(Etapa("Armação - positivas, distribuição e negativas de bordas sem vizinha",
+                            [_passo_posicao(p) for p in demais]))
+    quadro = [Passo(f"N{l.numero}", "quantidade total · comprimento unitário",
+                    f"{l.quantidade} · {n(l.comprimento, 0)} cm",
+                    f"{l.quantidade} ø{n(l.bitola, 1)} C={n(l.comprimento, 0)} ; total = {n(l.total, 2)} m")
+              for l in armacao.quadro]
+    quadro.append(_passos_massa(armacao.posicoes))
+    etapas.append(Etapa("Quadro de barras (posições iguais somadas)", quadro))
+    return etapas
 
 
 # pavimento
 
-def historico_pavimento(lajes: list[pavimento.LajePavimento], res: pavimento.ResultadoPavimento) -> list[Etapa]:
-    """Cada laje isolada, a compatibilização dos negativos e os positivos corrigidos."""
+def historico_pavimento(lajes: list[pavimento.LajePavimento], res: pavimento.ResultadoPavimento,
+                        armacao: detalhamento_pavimento.ArmacaoPavimento | None = None) -> list[Etapa]:
+    """Cada laje isolada, a compatibilização dos negativos, os positivos corrigidos e a armação."""
     etapas: list[Etapa] = []
     por_nome = {lp.nome: lp for lp in lajes}
     for lp in lajes:
@@ -412,4 +485,6 @@ def historico_pavimento(lajes: list[pavimento.LajePavimento], res: pavimento.Res
                                       item.mx, item.my)
         if passos:
             etapas.append(Etapa(f"{lp.nome} - positivos compatibilizados", passos))
+    if armacao is not None:
+        etapas += _etapas_armacao_pavimento(lajes, armacao)
     return etapas

@@ -42,12 +42,22 @@ class Posicao:
     quantidade: int
     espacamento: float   # cm
     reto: float          # trecho reto (cm)
-    gancho: float        # altura de cada gancho nas pontas (cm), 0 sem ganchos
+    gancho: float        # altura do gancho no início do trecho (cm), 0 sem ganchos
     trecho: tuple[float, float, float, float]  # barra representativa na planta (cm)
+    gancho_fim: float | None = None  # gancho no fim do trecho, quando difere (lajes de alturas diferentes)
+
+    @property
+    def ganchos(self) -> tuple[float, float]:
+        return self.gancho, self.gancho if self.gancho_fim is None else self.gancho_fim
 
     @property
     def comprimento(self) -> float:
-        return self.reto + 2 * self.gancho
+        return self.reto + sum(self.ganchos)
+
+    @property
+    def negativa(self) -> bool:
+        """Barra de cima (com ganchos), desenhada em vermelho."""
+        return any(self.ganchos)
 
     @property
     def massa(self) -> float:
@@ -87,8 +97,12 @@ def ancoragem_necessaria(secao: laje.SecaoArmada, bitola_mm: float, fck: float, 
     return max(lb_nec, 0.3 * lb, bitola_mm, 10.0)  # 10φ = bitola em mm lida como cm
 
 
-def detalhar(dados: laje.DadosLaje, res: laje.ResultadoLaje) -> list[Posicao]:
-    """Posições da armação da laje, numeradas na ordem positivas, distribuição e negativas."""
+def detalhar(dados: laje.DadosLaje, res: laje.ResultadoLaje, bordas_negativas: set[str] | None = None) -> list[Posicao]:
+    """Posições da armação da laje, numeradas na ordem positivas, distribuição e negativas.
+
+    `bordas_negativas` limita as negativas às bordas da planta indicadas ("esquerda",
+    "direita", "inferior", "superior"); None arma todas as bordas engastadas.
+    """
     lx, ly = res.lx * 100, res.ly * 100
     invertida = dados.lx > dados.ly
 
@@ -136,7 +150,7 @@ def detalhar(dados: laje.DadosLaje, res: laje.ResultadoLaje) -> list[Posicao]:
         if secao is None:
             continue
         for lado in (nome + "1", nome + "2"):
-            if bordas[lado] != E:
+            if bordas[lado] != E or (bordas_negativas is not None and nomes[lado] not in bordas_negativas):
                 continue
             ext = extensao(secao)
             if nome == "x":
@@ -159,6 +173,30 @@ def detalhar(dados: laje.DadosLaje, res: laje.ResultadoLaje) -> list[Posicao]:
             reto = abs(u2 - u1)
             adicionar(descricao, secao.armadura, dados.bitola, largura, reto, gancho, trecho)
     return posicoes
+
+
+@dataclass
+class LinhaQuadro:
+    """Linha do quadro de barras (Bastos, 2005, Tabela 7): posições de mesmo número somadas."""
+    numero: int
+    bitola: float
+    quantidade: int
+    comprimento: float  # unitário (cm)
+
+    @property
+    def total(self) -> float:
+        """Comprimento total (m)."""
+        return self.quantidade * self.comprimento / 100
+
+
+def quadro_de_barras(posicoes: list[Posicao]) -> list[LinhaQuadro]:
+    linhas: dict[int, LinhaQuadro] = {}
+    for p in posicoes:
+        if p.numero in linhas:
+            linhas[p.numero].quantidade += p.quantidade
+        else:
+            linhas[p.numero] = LinhaQuadro(p.numero, p.bitola, p.quantidade, p.comprimento)
+    return sorted(linhas.values(), key=lambda l: l.numero)
 
 
 def massa_por_bitola(posicoes: list[Posicao]) -> dict[float, float]:

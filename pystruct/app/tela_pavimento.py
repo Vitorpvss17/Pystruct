@@ -5,12 +5,14 @@ from collections.abc import Callable
 
 import flet as ft
 
-from ..calculo import flecha, laje, pavimento
+from ..calculo import detalhamento_pavimento, flecha, laje, pavimento
 from ..calculo.laje import Vinculo
+from ..export import autocad
 from ..formatacao import formatar
 from ..historico.laje import historico_pavimento
 from . import desenho_laje
-from .componentes import COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, secao
+from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, salvar_texto,
+                          secao)
 from .desenho import Desenho
 from .tela_laje import FLECHA, NOMES_AGREGADO, NOMES_DIRECAO_PAREDE, NOMES_VINCULO, TelaLaje
 
@@ -122,6 +124,8 @@ class TelaPavimento:
     def __init__(self):
         self.lajes: list[CamposLaje] = []
         self.res: pavimento.ResultadoPavimento | None = None
+        self.entrada: list[pavimento.LajePavimento] = []
+        self.armacao: detalhamento_pavimento.ArmacaoPavimento | None = None
         self.resultado = CartaoResultado(Memoria("Pavimento de lajes maciças", "memoria_pavimento.txt", REFERENCIAS))
         self.campos: dict[str, CampoNumero] = {}
         self.lista_lajes = ft.Column(spacing=12)
@@ -154,6 +158,22 @@ class TelaPavimento:
             spacing=20,
         )
         self.resultado.formulario = formulario
+        self.desenho_armacao = Desenho(640, self._desenhar_armacao)
+        self.camada = ft.SegmentedButton(
+            segments=[ft.Segment("positivas", label="Positivas"), ft.Segment("negativas", label="Negativas")],
+            selected=["positivas"], on_change=self._camada_alterada,
+        )
+        self.botao_autocad = ft.OutlinedButton("Script do AutoCAD (.scr)", icon=ft.Icons.ARCHITECTURE,
+                                               on_click=self.gerar_autocad, disabled=True)
+        self.cartao_armacao = ft.Card(ft.Container(
+            ft.Column([
+                ft.Text("Armação do pavimento", theme_style=ft.TextThemeStyle.TITLE_MEDIUM),
+                ft.Text("Positivas e negativas em plantas separadas, como nas pranchas (Bastos, 2005, Figuras 62 e 63).",
+                        color=ft.Colors.ON_SURFACE_VARIANT),
+                self.camada, self.desenho_armacao, self.botao_autocad,
+            ]),
+            padding=16,
+        ), visible=False)
         self.raiz = ft.Column(
             [
                 ft.Text(self.titulo, theme_style=ft.TextThemeStyle.HEADLINE_SMALL),
@@ -161,6 +181,7 @@ class TelaPavimento:
                     [
                         ft.Container(formulario, col={"xs": 12, "md": 7}),
                         ft.Container(self.resultado, col={"xs": 12, "md": 5}),
+                        ft.Container(self.cartao_armacao, col=12),
                     ],
                     spacing=24,
                     run_spacing=24,
@@ -204,6 +225,7 @@ class TelaPavimento:
     def _entrada_alterada(self) -> None:
         self.res = None
         self.resultado.limpar()
+        self._sem_armacao()
         self.botao_remover.disabled = len(self.lajes) <= 1
         self.planta.atualizar()
 
@@ -249,6 +271,7 @@ class TelaPavimento:
                 x1=bordas["esquerda"], x2=bordas["direita"], y1=bordas["inferior"], y2=bordas["superior"],
             )
             lajes.append(pavimento.LajePavimento(campos.nome, valores["x"], valores["y"], dados))
+        self.entrada = lajes
         try:
             res = pavimento.calcular(lajes)
         except (ValueError, ZeroDivisionError) as erro:
@@ -256,12 +279,62 @@ class TelaPavimento:
             return
         self.res = res
         self.planta.atualizar()
-        self.resultado.mostrar(self._linhas(res), historico_pavimento(lajes, res))
+        linhas = self._linhas(res)
+        try:
+            self.armacao = detalhamento_pavimento.detalhar(lajes, res)
+        except ValueError as erro:
+            self.armacao = None
+            linhas.append(Linha("Atenção", f"Armação não detalhada: {erro}", alerta=True))
+        linhas += self._linhas_quadro(self.armacao)
+        self.botao_autocad.disabled = self.armacao is None
+        self.cartao_armacao.visible = self.armacao is not None
+        self.desenho_armacao.atualizar()
+        self.resultado.mostrar(linhas, historico_pavimento(lajes, res, self.armacao))
+
+    def _sem_armacao(self) -> None:
+        self.armacao = None
+        self.botao_autocad.disabled = True
+        self.cartao_armacao.visible = False
+        self.desenho_armacao.atualizar()
 
     def _falhou(self, mensagem: str) -> None:
         self.res = None
+        self._sem_armacao()
         self.planta.atualizar()
         self.resultado.mostrar_erro(mensagem)
+
+    def _retangulos_cm(self) -> list[tuple[float, float, float, float]]:
+        return [tuple(v * 100 for v in lp.retangulo) for lp in self.entrada]
+
+    def _camada_alterada(self, e: ft.Event) -> None:
+        if isinstance(e.data, list) and e.data:
+            self.camada.selected = list(e.data)
+        self.desenho_armacao.atualizar()
+
+    def _desenhar_armacao(self, largura: float, altura: float) -> list:
+        if self.armacao is None:
+            return []
+        negativas = "negativas" in (self.camada.selected or [])
+        posicoes = [p for p in self.armacao.posicoes if p.negativa == negativas]
+        return desenho_laje.armacao_pavimento(self._retangulos_cm(), posicoes, largura, altura)
+
+    async def gerar_autocad(self, _=None) -> None:
+        if self.armacao is None:
+            return
+        script = autocad.script_armacao_pavimento(self._retangulos_cm(), self.armacao.posicoes, self.armacao.massas)
+        await salvar_texto("Pavimento.scr", script)
+
+    @staticmethod
+    def _linhas_quadro(armacao: detalhamento_pavimento.ArmacaoPavimento | None) -> list[Linha]:
+        """Quadro de barras com as posições de mesmo número somadas (Bastos, 2005, Tabela 7)."""
+        if armacao is None:
+            return []
+        linhas = [Linha("Quadro de barras", "")]
+        linhas += [Linha(f"N{l.numero}", f"{l.quantidade} ø{formatar(l.bitola, 1)} C={formatar(l.comprimento, 0)} "
+                                         f"({formatar(l.total, 2)} m)") for l in armacao.quadro]
+        linhas += [Linha(f"Aço ø{formatar(b, 1)} mm", m, "kg", casas=1) for b, m in armacao.massas.items()]
+        linhas.append(Linha("Aço total", sum(armacao.massas.values()), "kg", casas=1))
+        return linhas
 
     def _linhas(self, res: pavimento.ResultadoPavimento) -> list[Linha]:
         linhas = [Linha("Negativos nas bordas comuns", "")]
