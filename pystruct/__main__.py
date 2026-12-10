@@ -1,10 +1,7 @@
-"""Ponto de entrada: python -m pystruct"""
-from pystruct.ui.janela_inicial import JanelaInicial
+"""Ponto de entrada: python -m pystruct (o mesmo que python -m pystruct.app)."""
+import flet as ft
 
-
-def main() -> None:
-    JanelaInicial().mainloop()
-
+from pystruct.app.main import main
 
 if __name__ == "__main__":
-    main()
+    ft.run(main)

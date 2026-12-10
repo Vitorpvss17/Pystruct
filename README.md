@@ -15,12 +15,11 @@ python -m venv .venv
 .venv\Scripts\activate        # Windows
 pip install -r requirements.txt
 
-python -m pystruct.app        # app novo (Flet)
-python -m pystruct            # versão desktop antiga (tkinter), a ser removida
-flet run --web -m pystruct.app  # app novo no navegador
+python -m pystruct              # app desktop (Flet)
+flet run --web -m pystruct.app  # no navegador
 ```
 
-O app novo é feito em [Flet](https://flet.dev) e roda no Windows, macOS, Linux, web,
+O app é feito em [Flet](https://flet.dev) e roda no Windows, macOS, Linux, web,
 Android e iOS. O esquema da viga, o diagrama de momentos e a planta da laje são desenhados com o canvas do Flet.
 
 ## Testes
@@ -35,10 +34,10 @@ pytest
 pystruct/
 ├── calculo/     # back-end: fórmulas puras, sem interface (testáveis)
 ├── export/      # geração de arquivos (script do AutoCAD, memória de cálculo)
-├── app/         # front-end Flet (multiplataforma), substituindo aos poucos o ui/
-└── ui/          # front-end Tkinter antigo
-tests/           # testes automatizados do back-end e das duas interfaces
+├── app/         # front-end Flet (multiplataforma)
+└── historico/   # histórico de cálculo passo a passo
+tests/           # testes automatizados do back-end e da interface
 ```
 
-A interface nunca faz contas: cada janela monta um objeto `Dados...`, chama
+A interface nunca faz contas: cada tela monta um objeto `Dados...`, chama
 `dimensionar()`/`analisar()` do módulo correspondente em `calculo/` e exibe o `Resultado...`.
