@@ -27,8 +27,8 @@ Legenda: ✅ concluído · 🔄 em andamento · ⬜ pendente · ❓ precisa de d
 | ✅ | Trocar a interface tkinter por Flet | `pystruct/app/`. Rampa, Escada e Viga prontas e testadas no navegador (2026-10-22) |
 | ✅ | Canvas comum em `app/desenho.py` (`Desenho`, traços e textos) | Usado pela viga e pela laje (2026-10-22) |
 | ✅ | Desenhos da viga no canvas do Flet | `app/desenho_viga.py`: esquema e diagrama de momentos redimensionam com a tela, cores do tema claro/escuro, sem matplotlib (2026-10-22) |
-| ⬜ | Conferir "Salvar memória" e "Script do AutoCAD" no desktop e no celular | Usam `FilePicker.save_file`; no navegador viram download. Ainda não testados com o app aberto |
-| ⬜ | Remover `pystruct/ui/` (tkinter) e o `ttkbootstrap` | A Viga já está no Flet; falta conferir os arquivos salvos (item acima). Junto: `tests/test_interface.py` e o matplotlib do `requirements.txt` |
+| ⬜ | Conferir "Salvar memória" e "Script do AutoCAD" no desktop e no celular | Usam `FilePicker.save_file`; no navegador viram download. Decisão do usuário (2026-12-10): manter a escolha da pasta pelo usuário em vez de um diretório fixo, porque a aplicação vai para a web. Ainda não testados com o app desktop aberto |
+| ✅ | Remover `pystruct/ui/` (tkinter) e o `ttkbootstrap` | Removidos `pystruct/ui/`, `tests/test_interface.py`, `ttkbootstrap` e `matplotlib` (`numpy` continua no cálculo); `python -m pystruct` abre o app Flet. Feito a pedido do usuário antes do teste do salvamento no desktop, que segue pendente (item acima) (2026-12-10) |
 | ⬜ | Testar o app no celular | `flet run --android` / `--ios` com o app Flet no aparelho |
 | ⬜ | Gerar executável/instaladores | Com Flet: `flet build windows/apk/web` |
 
@@ -180,3 +180,4 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-12-09**: Detalhamento da armação da laje (posições, comprimentos com lb da NBR 6118, quadro de barras e massa de aço), planta da armação na tela e script do AutoCAD; 346 testes.
 - **2026-12-10**: Histórico de cálculo passo a passo, expansível dentro do cartão de resultados de cada aba e incluído na memória .txt; 372 testes.
 - **2026-12-10**: Armação do pavimento (negativas comuns no arranjo 3, balanço até a ponta, barras iguais com o mesmo número, quadro somado, plantas de positivas/negativas, script do AutoCAD e histórico); 385 testes.
+- **2026-12-10**: Interface tkinter removida; `python -m pystruct` abre o Flet; salvamento continua com a pasta escolhida pelo usuário; 372 testes.
