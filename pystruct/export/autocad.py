@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..calculo.armadura import DistribuicaoViga
+from ..calculo.detalhamento_laje import quadro_de_barras
 
 
 def _retangulo(x1: float, y1: float, x2: float, y2: float) -> str:
@@ -61,31 +62,38 @@ def script_armacao_laje(horizontal: float, vertical: float, posicoes: list, mass
 
     `posicoes` são `detalhamento_laje.Posicao`; os ganchos aparecem como traços nas pontas.
     """
-    partes = [_retangulo(0, 0, horizontal, vertical)]
+    return script_armacao_pavimento([(0, 0, horizontal, vertical)], posicoes, massas)
+
+
+def script_armacao_pavimento(retangulos: list[tuple[float, float, float, float]], posicoes: list,
+                             massas: dict[float, float]) -> str:
+    """Armação de uma ou mais lajes (cm); no quadro, posições de mesmo número são somadas."""
+    partes = [_retangulo(*r) for r in retangulos]
     for p in posicoes:
         x1, y1, x2, y2 = p.trecho
         partes.append(_linha(x1, y1, x2, y2))
         horizontal_ = abs(y2 - y1) < abs(x2 - x1)
-        if p.gancho:
+        if p.negativa:
             for x, y in ((x1, y1), (x2, y2)):
                 if horizontal_:
                     partes.append(_linha(x, y, x, y - TAMANHO_GANCHO))
                 else:
                     partes.append(_linha(x, y, x + TAMANHO_GANCHO, y))
         # como na tela: rótulo das positivas a 65% da barra, para não cruzar com a outra direção
-        t = 0.5 if p.gancho else 0.65
+        t = 0.5 if p.negativa else 0.65
         x, y = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
         if horizontal_:
             partes.append(_texto(x - 4 * ALTURA_TEXTO, y + ALTURA_TEXTO / 2, p.rotulo))
         else:
             partes.append(_texto(x - ALTURA_TEXTO / 2, y - 4 * ALTURA_TEXTO, p.rotulo, 90))
 
-    # quadro de barras à direita da laje
-    x0 = max(horizontal, max((max(p.trecho[0], p.trecho[2]) for p in posicoes), default=0)) + 60
-    y = vertical
+    # quadro de barras à direita das lajes
+    direita = max([r[2] for r in retangulos] + [max(p.trecho[0], p.trecho[2]) for p in posicoes])
+    x0 = direita + 60
+    y = max(r[3] for r in retangulos)
     linhas = ["QUADRO DE BARRAS", "N   ø (mm)   Quant.   C unit. (cm)   C total (m)"]
-    linhas += [f"N{p.numero}   {p.bitola:g}   {p.quantidade}   {p.comprimento:.0f}   "
-               f"{p.quantidade * p.comprimento / 100:.2f}" for p in posicoes]
+    linhas += [f"N{l.numero}   {l.bitola:g}   {l.quantidade}   {l.comprimento:.0f}   {l.total:.2f}"
+               for l in quadro_de_barras(posicoes)]
     linhas += [f"ø {bitola:g} mm: {massa:.1f} kg" for bitola, massa in massas.items()]
     linhas.append(f"Total: {sum(massas.values()):.1f} kg")
     for texto in linhas:
