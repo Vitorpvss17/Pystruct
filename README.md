@@ -22,6 +22,18 @@ flet run --web -m pystruct.app  # no navegador
 O app é feito em [Flet](https://flet.dev) e roda no Windows, macOS, Linux, web,
 Android e iOS. O esquema da viga, o diagrama de momentos e a planta da laje são desenhados com o canvas do Flet.
 
+## Versão web
+
+O app também roda como site estático: o Python vai para o navegador com o Pyodide, sem servidor.
+
+```bash
+python scripts/publicar_web.py                      # gera build/web/dist
+python -m http.server -d build/web/dist 8000        # confere em http://localhost:8000
+```
+
+A cada merge na `main`, o GitHub Actions (`.github/workflows/publicar-web.yml`) roda os testes,
+gera o site e publica no GitHub Pages.
+
 ## Testes
 
 ```bash
@@ -36,6 +48,7 @@ pystruct/
 ├── export/      # geração de arquivos (script do AutoCAD, memória de cálculo)
 ├── app/         # front-end Flet (multiplataforma)
 └── historico/   # histórico de cálculo passo a passo
+scripts/         # publicar_web.py: gera o site estático
 tests/           # testes automatizados do back-end e da interface
 ```
 
