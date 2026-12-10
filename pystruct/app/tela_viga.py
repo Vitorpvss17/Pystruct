@@ -6,6 +6,7 @@ from dataclasses import fields
 
 import flet as ft
 
+from .. import referencias as refs
 from ..calculo import armadura, cisalhamento, flecha, flecha_viga, viga, viga_continua
 from ..export import autocad, memoria
 from ..formatacao import formatar
@@ -329,11 +330,7 @@ class PaginaDimensionamento:
         self.ultimo: tuple[viga.DadosSecaoViga, viga.ResultadoSecaoViga] | None = None
         # vão da análise cujo momento positivo está em Mk: só então a flecha é verificada
         self.analise_flecha: tuple[viga_continua.ResultadoViga, int] | None = None
-        self.resultado = CartaoResultado(Memoria("Viga - dimensionamento da seção", "memoria_secao_viga.txt", (
-            "ABNT NBR 6118:2014 - Projeto de estruturas de concreto - Procedimento",
-            "BASTOS, P. S. S. Vigas de concreto armado. Bauru: UNESP, 2024",
-            "BASTOS, P. S. S. Dimensionamento de vigas de concreto armado à força cortante. Bauru: UNESP, 2023",
-        )))
+        self.resultado = CartaoResultado(Memoria("Viga - dimensionamento da seção", "memoria_secao_viga.txt", refs.textos("nbr6118", "cortante", "vigas")))
 
         self.mk = CampoNumero(Entrada("mk", "Mk - em módulo", "kN·m"))
         self.mk.on_change = self._mk_alterado

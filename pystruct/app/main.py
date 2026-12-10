@@ -6,6 +6,7 @@ import flet as ft
 from .tela_laje import TelaLaje
 from .tela_laje_inclinada import TelaEscada, TelaRampa
 from .tela_pavimento import TelaPavimento
+from .tela_referencias import TelaReferencias
 from .tela_viga import TelaViga
 
 
@@ -15,6 +16,7 @@ TELAS = [
     (TelaViga, ft.Icons.HORIZONTAL_RULE),
     (TelaLaje, ft.Icons.GRID_ON),
     (TelaPavimento, ft.Icons.DASHBOARD),
+    (TelaReferencias, ft.Icons.MENU_BOOK),
 ]
 
 

@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 import flet as ft
 
+from .. import referencias as refs
 from ..calculo import detalhamento_pavimento, flecha, laje, pavimento
 from ..calculo.laje import Vinculo
 from ..export import autocad
@@ -42,10 +43,7 @@ PAREDE = [
 COLUNAS_CAMPO_LAJE = {"xs": 6, "sm": 4, "lg": 3}
 COLUNAS_BORDA = {"xs": 6, "sm": 3}
 BORDAS = desenho_laje.BORDAS
-REFERENCIAS = (
-    "ABNT NBR 6118:2014 - Projeto de estruturas de concreto - Procedimento (14.7.6.2)",
-    "BASTOS, P. S. S. Lajes de concreto. Bauru: UNESP, 2005 (item 3.13, exemplo 3.18)",
-)
+REFERENCIAS = refs.textos("nbr6118", "nbr6120", "lajes")
 
 # Bastos (2005), exemplo 3.18: eixos das vigas de 20 cm com as lajes recuadas 7 cm (vãos efetivos);
 # (x, y, horizontal, vertical, h, revestimento, acidental, borda livre, parede, vínculos esq/dir/inf/sup).
