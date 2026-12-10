@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from .. import referencias as refs
 from ..calculo import detalhamento_laje, flecha, laje
 from ..calculo.laje import SecaoArmada, Vinculo
 from ..export import autocad
@@ -63,10 +64,7 @@ class TelaLaje:
 
     def __init__(self):
         self.campos: dict[str, CampoNumero] = {}
-        self.resultado = CartaoResultado(Memoria("Laje maciça", "memoria_laje.txt", (
-            "ABNT NBR 6118:2014 - Projeto de estruturas de concreto - Procedimento",
-            "BASTOS, P. S. S. Lajes de concreto. Bauru: UNESP, 2005 (tabelas de Bares adaptadas por Pinheiro)",
-        )))
+        self.resultado = CartaoResultado(Memoria("Laje maciça", "memoria_laje.txt", refs.textos("nbr6118", "nbr6120", "lajes")))
         self.res: laje.ResultadoLaje | None = None
         self.dados: laje.DadosLaje | None = None
         self.posicoes: list[detalhamento_laje.Posicao] = []

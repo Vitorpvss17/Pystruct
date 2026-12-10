@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from .. import referencias as refs
 from ..calculo import escada, rampa
 from ..calculo.laje_inclinada import SecaoLaje
 from ..formatacao import formatar
@@ -28,10 +29,7 @@ class TelaLajeInclinada:
 
     titulo = ""
     geometria: list[Entrada] = []
-    referencias: tuple[str, ...] = (
-        "ABNT NBR 6118:2014 - Projeto de estruturas de concreto - Procedimento",
-        "BASTOS, P. S. S. Flexão normal simples - vigas. Bauru: UNESP, 2015",
-    )
+    referencias: tuple[str, ...] = refs.textos("nbr6118", "flexao2015")
 
     def __init__(self):
         self.campos: dict[str, CampoNumero] = {}
@@ -141,9 +139,7 @@ class TelaRampa(TelaLajeInclinada):
 
 class TelaEscada(TelaLajeInclinada):
     titulo = "Escada"
-    referencias = TelaLajeInclinada.referencias + (
-        "MELGES, J. L. P.; PINHEIRO, L. M.; GIONGO, J. S. Escadas. São Carlos: EESC-USP",
-    )
+    referencias = TelaLajeInclinada.referencias + refs.textos("melges")
     geometria = [
         Entrada("h", "H - vão horizontal", "m"),
         Entrada("espelho", "e - espelho", "cm"),
