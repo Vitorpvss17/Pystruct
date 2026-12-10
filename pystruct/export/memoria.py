@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..calculo.viga_continua import Balanco, ResultadoViga
+from ..historico import Etapa, texto_historico
 
 
 def _balanco(balanco: Balanco | None) -> str:
@@ -12,7 +13,7 @@ def _balanco(balanco: Balanco | None) -> str:
     return f"q = {balanco.q} kN/m, L = {balanco.L} m, M no apoio = {balanco.momento_apoio:.4f} kN·m"
 
 
-def memoria_viga_continua(res: ResultadoViga) -> str:
+def memoria_viga_continua(res: ResultadoViga, historico: list[Etapa] | None = None) -> str:
     with np.printoptions(precision=4, suppress=False):
         linhas = [
             "MEMÓRIA DE CÁLCULO - VIGA CONTÍNUA",
@@ -32,6 +33,8 @@ def memoria_viga_continua(res: ResultadoViga) -> str:
             f"Momentos positivos máximos (kN·m): {res.momentos_positivos}",
             f"Posição dos máximos a partir do início de cada vão (m): {res.posicoes_maximo}",
         ]
+    if historico:
+        linhas += ["", "HISTÓRICO DE CÁLCULO (PASSO A PASSO)", *texto_historico(historico)]
     return "\n".join(linhas) + "\n"
 
 
@@ -48,6 +51,7 @@ def memoria_dimensionamento(
     entradas: list[tuple[str, str]],
     resultados: list[tuple[str, str, bool]],
     referencias: list[str],
+    historico: list[Etapa] | None = None,
 ) -> str:
     """Memória de uma tela: dados de entrada, resultados e referências.
 
@@ -63,7 +67,9 @@ def memoria_dimensionamento(
             texto.append(f"{rotulo}:")
         else:
             texto.append(_linha_pontilhada(rotulo, valor) + ("  (!)" if alerta else ""))
-    if any(alerta for *_, alerta in resultados):
+    if historico:
+        texto += ["", "HISTÓRICO DE CÁLCULO (PASSO A PASSO)", *texto_historico(historico)]
+    if any(alerta for *_, alerta in resultados) or any(p.alerta for e in historico or [] for p in e.passos):
         texto += ["", "(!) item fora do permitido ou que pede atenção"]
     if referencias:
         texto += ["", "REFERÊNCIAS"] + [f"- {r}" for r in referencias]

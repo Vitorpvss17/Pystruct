@@ -8,6 +8,7 @@ import flet as ft
 from ..calculo import flecha, laje, pavimento
 from ..calculo.laje import Vinculo
 from ..formatacao import formatar
+from ..historico.laje import historico_pavimento
 from . import desenho_laje
 from .componentes import COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, secao
 from .desenho import Desenho
@@ -255,7 +256,7 @@ class TelaPavimento:
             return
         self.res = res
         self.planta.atualizar()
-        self.resultado.mostrar(self._linhas(res))
+        self.resultado.mostrar(self._linhas(res), historico_pavimento(lajes, res))
 
     def _falhou(self, mensagem: str) -> None:
         self.res = None
