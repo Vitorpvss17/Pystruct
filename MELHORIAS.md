@@ -30,6 +30,7 @@ Legenda: ✅ concluído · 🔄 em andamento · ⬜ pendente · ❓ precisa de d
 | ⬜ | Conferir "Salvar memória" e "Script do AutoCAD" no desktop e no celular | Usam `FilePicker.save_file`; no navegador viram download. Decisão do usuário (2026-12-10): manter a escolha da pasta pelo usuário em vez de um diretório fixo, porque a aplicação vai para a web. Ainda não testados com o app desktop aberto |
 | ✅ | Remover `pystruct/ui/` (tkinter) e o `ttkbootstrap` | Removidos `pystruct/ui/`, `tests/test_interface.py`, `ttkbootstrap` e `matplotlib` (`numpy` continua no cálculo); `python -m pystruct` abre o app Flet. Feito a pedido do usuário antes do teste do salvamento no desktop, que segue pendente (item acima) (2026-12-10) |
 | ⬜ | Testar o app no celular | `flet run --android` / `--ios` com o app Flet no aparelho |
+| ✅ | Versão web estática (GitHub Pages) | Decisão do usuário (2026-12-10): publicar na web. `scripts/publicar_web.py` copia só o pacote `pystruct` para `build/web/app` (o `flet publish` empacota a pasta inteira, e na raiz levaria `TccProjeto/` e `bibliografia/`) e gera `build/web/dist` com o Pyodide (Python no navegador, sem servidor; dependências `flet` e `numpy`). `.github/workflows/publicar-web.yml`: a cada merge na main roda os testes, gera o site com `--base-url /Pystruct/` e publica no GitHub Pages. Testado localmente no navegador: Pavimento completo (armação e quadro) e análise da viga com numpy (2026-12-10). Falta ativar o Pages no repositório (Settings > Pages > Source = GitHub Actions) |
 | ⬜ | Gerar executável/instaladores | Com Flet: `flet build windows/apk/web` |
 
 ## 2. Testes e qualidade
@@ -181,3 +182,4 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-12-10**: Histórico de cálculo passo a passo, expansível dentro do cartão de resultados de cada aba e incluído na memória .txt; 372 testes.
 - **2026-12-10**: Armação do pavimento (negativas comuns no arranjo 3, balanço até a ponta, barras iguais com o mesmo número, quadro somado, plantas de positivas/negativas, script do AutoCAD e histórico); 385 testes.
 - **2026-12-10**: Interface tkinter removida; `python -m pystruct` abre o Flet; salvamento continua com a pasta escolhida pelo usuário; 372 testes.
+- **2026-12-10**: Versão web estática (Pyodide) com script de geração e publicação automática no GitHub Pages.
