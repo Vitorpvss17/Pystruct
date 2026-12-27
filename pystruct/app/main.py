@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from . import conta
 from .tela_laje import TelaLaje
 from .tela_laje_inclinada import TelaEscada, TelaRampa
 from .tela_pavimento import TelaPavimento
@@ -47,3 +48,5 @@ def main(page: ft.Page) -> None:
             on_change=selecionar,
         )
         page.add(ft.Row([menu, ft.VerticalDivider(width=1), conteudo], expand=True))
+
+    conta.instalar(page)
