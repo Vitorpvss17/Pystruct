@@ -11,17 +11,26 @@ Para conferir localmente: python -m http.server -d build/web/dist 8000
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RAIZ))
+
+from pystruct.conta import config  # noqa: E402
+
 BUILD = RAIZ / "build" / "web"
 APP = BUILD / "app"
 DIST = BUILD / "dist"
 
-ENTRADA = '''import flet as ft
+ENTRADA = '''import os
+
+import flet as ft
+
+os.environ.update({ambiente!r})
 
 from pystruct.app.main import main
 
@@ -35,12 +44,21 @@ def _versao_flet() -> str:
     return flet.version.flet_version
 
 
+def _ambiente_do_login() -> dict[str, str]:
+    """Configuração pública do login para gravar no site; vazia se não estiver definida."""
+    if config.carregar() is None:  # também recusa chave secreta
+        return {}
+    nomes = (config.VAR_URL, config.VAR_CHAVE, config.VAR_PROVEDOR)
+    return {nome: os.environ[nome] for nome in nomes if os.environ.get(nome)}
+
+
 def preparar() -> None:
+    entrada = ENTRADA.format(ambiente=_ambiente_do_login())
     shutil.rmtree(APP, ignore_errors=True)
     APP.mkdir(parents=True)
     shutil.copytree(RAIZ / "pystruct", APP / "pystruct",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "assets"))
-    (APP / "main.py").write_text(ENTRADA, encoding="utf-8")
+    (APP / "main.py").write_text(entrada, encoding="utf-8")
     # dependências instaladas no navegador pelo micropip (o numpy vem pronto no Pyodide)
     (APP / "pyproject.toml").write_text(
         "[project]\n"

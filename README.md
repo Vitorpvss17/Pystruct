@@ -34,6 +34,16 @@ python -m http.server -d build/web/dist 8000        # confere em http://localhos
 A cada merge na `main`, o GitHub Actions (`.github/workflows/publicar-web.yml`) roda os testes,
 gera o site e publica no GitHub Pages.
 
+### Login (opcional)
+
+Sem configuração o app funciona normalmente, sem login. Para ligá-lo no site, defina antes de gerar
+(no GitHub: Settings > Secrets and variables > Actions > Variables):
+
+- `PYSTRUCT_SUPABASE_URL`: endereço do projeto no Supabase
+- `PYSTRUCT_SUPABASE_KEY`: a chave **pública** (publishable/anon); a chave secreta é recusada
+
+`supabase start` sobe um Supabase local (requer Docker) com `supabase/config.toml`.
+
 ## Testes
 
 ```bash
@@ -47,6 +57,7 @@ pystruct/
 ├── calculo/     # back-end: fórmulas puras, sem interface (testáveis)
 ├── export/      # geração de arquivos (script do AutoCAD, memória de cálculo)
 ├── app/         # front-end Flet (multiplataforma)
+├── conta/       # login pelo Supabase, sem interface
 └── historico/   # histórico de cálculo passo a passo
 scripts/         # publicar_web.py: gera o site estático
 tests/           # testes automatizados do back-end e da interface

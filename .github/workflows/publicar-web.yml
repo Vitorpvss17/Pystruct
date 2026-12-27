@@ -27,6 +27,9 @@ jobs:
       - run: pip install -r requirements.txt
       - run: pytest -q
       - run: python scripts/publicar_web.py --base-url "/${{ github.event.repository.name }}/"
+        env:  # valores públicos; sem eles o site sai sem login (Settings > Variables > Actions)
+          PYSTRUCT_SUPABASE_URL: ${{ vars.PYSTRUCT_SUPABASE_URL }}
+          PYSTRUCT_SUPABASE_KEY: ${{ vars.PYSTRUCT_SUPABASE_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web/dist
