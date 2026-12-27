@@ -25,6 +25,7 @@ from pystruct.conta import config  # noqa: E402
 BUILD = RAIZ / "build" / "web"
 APP = BUILD / "app"
 DIST = BUILD / "dist"
+PAGINAS = RAIZ / "web"
 
 ENTRADA = '''import os
 
@@ -82,6 +83,8 @@ def publicar(base_url: str) -> None:
          "--base-url", base_url],
         check=True,
     )
+    for pagina in PAGINAS.glob("*.html"):
+        shutil.copy(pagina, DIST)
 
 
 def main() -> None:

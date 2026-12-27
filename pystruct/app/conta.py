@@ -1,10 +1,12 @@
 """Botão de entrar e menu da conta, na barra superior. Só no navegador, por enquanto."""
 from __future__ import annotations
 
+from urllib.parse import urljoin
+
 import flet as ft
 
 from ..conta import config
-from ..conta.autenticacao import Autenticacao, ErroLogin, Sessao
+from ..conta.autenticacao import Autenticacao, ErroLogin, Sessao, endereco_limpo
 
 
 class BotaoConta(ft.Container):
@@ -50,6 +52,10 @@ def instalar(page: ft.Page) -> None:
     if dados is None or not page.web:
         return
     botao = BotaoConta(Autenticacao(dados, ft.SharedPreferences()))
-    page.appbar = ft.AppBar(title=ft.Text("Pystruct"), actions=[botao])
+    # páginas estáticas que o `publicar_web.py` põe ao lado do app
+    site = endereco_limpo(page.url or "")
+    termos = ft.TextButton("Termos", url=urljoin(site, "termos.html"))
+    privacidade = ft.TextButton("Privacidade", url=urljoin(site, "privacidade.html"))
+    page.appbar = ft.AppBar(title=ft.Text("Pystruct"), actions=[termos, privacidade, botao])
     page.update()  # `iniciar` usa `botao.page`, que só existe depois que a barra entra na página
     page.run_task(botao.iniciar)

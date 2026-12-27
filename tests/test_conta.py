@@ -142,6 +142,7 @@ def test_chave_secreta_e_recusada(monkeypatch, chave):
 
 class Pagina:
     web = True
+    url = "https://x.github.io/Pystruct/?code=abc"
     appbar = None
 
     def __init__(self):
@@ -160,6 +161,8 @@ def test_barra_entra_na_pagina_antes_de_retomar_o_login(monkeypatch):
     pagina = Pagina()
     conta.instalar(pagina)
     assert pagina.chamadas == [("update", True), ("run_task", "iniciar")]
+    assert [link.url for link in pagina.appbar.actions[:2]] == [
+        "https://x.github.io/Pystruct/termos.html", "https://x.github.io/Pystruct/privacidade.html"]
 
 
 def test_sem_configuracao_a_tela_nao_muda(monkeypatch):

@@ -60,6 +60,7 @@ pystruct/
 ├── conta/       # login pelo Supabase, sem interface
 └── historico/   # histórico de cálculo passo a passo
 scripts/         # publicar_web.py: gera o site estático
+web/             # páginas estáticas do site (termos de uso e política de privacidade)
 tests/           # testes automatizados do back-end e da interface
 ```
 

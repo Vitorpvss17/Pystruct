@@ -189,3 +189,4 @@ Decidido em 2026-10-22: laje maciça retangular em uma e duas direções, moment
 - **2026-12-10**: Site no ar no GitHub Pages; aba "Referências" no formato ABNT, também usada nas memórias; 389 testes.
 - **2026-12-27**: Login com Google pelo Supabase, desligado enquanto não houver configuração; viabilidade no Pyodide confirmada com Supabase local e provedor simulado; 403 testes.
 - **2026-12-27**: Projeto `pystruct` criado no Supabase; login com o Google real testado pelo usuário no site local.
+- **2026-12-27**: Termos de uso e política de privacidade (`web/termos.html` e `web/privacidade.html`), pedidos na publicação do login no Google, com links na barra superior; contato pelas issues do GitHub. Atualizar a página antes de salvar projetos na conta.
