@@ -29,6 +29,8 @@ class BotaoConta(ft.Container):
             tooltip=sessao.nome or sessao.email,
             items=[
                 ft.PopupMenuItem(content=sessao.email or sessao.nome, disabled=True),
+                ft.PopupMenuItem(content="Minha conta", icon=ft.Icons.MANAGE_ACCOUNTS,
+                                 on_click=self.abrir_painel),
                 ft.PopupMenuItem(content="Sair", icon=ft.Icons.LOGOUT, on_click=self.sair),
             ],
         )
@@ -48,10 +50,14 @@ class BotaoConta(ft.Container):
         # na mesma aba: não depende de pop-up e o retorno recarrega o app já com o código
         await ft.UrlLauncher().launch_url(endereco, web_only_window_name="_self")
 
+    async def abrir_painel(self, _=None) -> None:
+        await self.projetos.abrir_painel()
+
     async def sair(self, _=None) -> None:
         await self.autenticacao.sair()
         self.projetos.esquecer()
         self.mostrar(None)
+        self.page.update()  # quem chamou (menu ou janela) já saiu da tela
 
 
 def instalar(page: ft.Page, abas: Abas) -> None:
@@ -62,7 +68,7 @@ def instalar(page: ft.Page, abas: Abas) -> None:
     aparelho = ft.SharedPreferences()
     autenticacao = Autenticacao(dados, aparelho)
     botao = BotaoConta(autenticacao)
-    botao.projetos = PainelProjetos(page, abas, Projetos(autenticacao), aparelho, botao.entrar)
+    botao.projetos = PainelProjetos(page, abas, Projetos(autenticacao), aparelho, botao.entrar, botao.sair)
     # páginas estáticas que o `publicar_web.py` põe ao lado do app
     site = endereco_limpo(page.url or "")
     termos = ft.TextButton("Termos", url=urljoin(site, "termos.html"))

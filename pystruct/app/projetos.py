@@ -3,16 +3,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable
-from datetime import datetime
 
 import flet as ft
 
 from ..conta.autenticacao import Armazenamento, ErroLogin
-from ..conta.projetos import NOME_MAXIMO, ErroProjeto, Plano, Projeto, Projetos, SemLogin
+from ..conta.projetos import NOME_MAXIMO, ErroProjeto, Projeto, Projetos, SemLogin
 from .abas import Abas
+from .componentes import salvar_texto
+from .painel import PaginaConta
 
 CHAVE_RASCUNHO = "pystruct.rascunho"
-NOMES_PLANO = {"gratis": "grátis", "pago": "pago"}
+PALAVRA_EXCLUIR = "EXCLUIR"
 
 
 def preencher_nova(antiga, entradas: dict):
@@ -30,30 +31,16 @@ def digitado(tela) -> dict:
     return {k: v for k, v in tela.exportar().items() if k != "calculado"}
 
 
-def texto_uso(usados: int, plano: Plano) -> str:
-    nome = NOMES_PLANO.get(plano.nome, plano.nome)
-    if plano.limite is None:
-        return f"{usados} projeto{'s' if usados != 1 else ''} (plano {nome}, sem limite)"
-    return f"{usados} de {plano.limite} projetos (plano {nome})"
-
-
-def data_curta(iso: str) -> str:
-    try:
-        return datetime.fromisoformat(iso[:19] + "+00:00").astimezone().strftime("%d/%m/%Y %H:%M")
-    except ValueError:
-        return ""
-
-
 class PainelProjetos:
     def __init__(self, page: ft.Page, abas: Abas, projetos: Projetos, armazenamento: Armazenamento,
-                 pedir_entrada: Callable[[], Awaitable[None]]):
+                 pedir_entrada: Callable[[], Awaitable[None]], sair: Callable[[], Awaitable[None]]):
         self.page, self.abas, self.projetos = page, abas, projetos
-        self.armazenamento, self.pedir_entrada = armazenamento, pedir_entrada
+        self.armazenamento, self.pedir_entrada, self.sair = armazenamento, pedir_entrada, sair
         self.abertos: dict[str, Projeto] = {}  # projeto aberto em cada tela
         self.referencia = {chave: digitado(t) for chave, t in abas.salvaveis().items()}
         self.botoes = [
             ft.IconButton(ft.Icons.SAVE, tooltip="Salvar projeto", on_click=self.salvar),
-            ft.IconButton(ft.Icons.FOLDER_OPEN, tooltip="Meus projetos", on_click=self.listar),
+            ft.IconButton(ft.Icons.FOLDER_OPEN, tooltip="Meus projetos", on_click=self.abrir_painel),
         ]
 
     def alterada(self, chave: str) -> bool:
@@ -61,6 +48,8 @@ class PainelProjetos:
 
     def esquecer(self) -> None:
         """Ao sair da conta: o que está na tela fica, mas deixa de ser um projeto da conta."""
+        if self.abas.pagina is not None:
+            self.fechar_painel()
         self.abertos.clear()
         self.referencia = {chave: digitado(type(t)()) for chave, t in self.abas.salvaveis().items()}
 
@@ -74,9 +63,8 @@ class PainelProjetos:
         janela.open = False
         janela.update()
 
-    def _janela(self, titulo: str, conteudo: ft.Control, acoes: list[ft.Control], fechar: str,
-                altura: float | None = None) -> ft.AlertDialog:
-        janela = ft.AlertDialog(title=titulo, content=ft.Container(conteudo, width=460, height=altura))
+    def _janela(self, titulo: str, conteudo: ft.Control, acoes: list[ft.Control], fechar: str) -> ft.AlertDialog:
+        janela = ft.AlertDialog(title=titulo, content=ft.Container(conteudo, width=460))
         janela.actions = [ft.TextButton(fechar, on_click=lambda _: self._fechar(janela)), *acoes]
         self.page.show_dialog(janela)
         return janela
@@ -114,7 +102,7 @@ class PainelProjetos:
 
     async def _salvar(self) -> None:
         tela = self.abas.atual
-        if not hasattr(tela, "exportar"):
+        if self.abas.pagina is not None or not hasattr(tela, "exportar"):
             self._avisar("Abra a aba de um cálculo para salvar.")
             return
         if await self.projetos.autenticacao.sessao_valida() is None:
@@ -159,36 +147,89 @@ class PainelProjetos:
                   ft.FilledButton("Salvar", on_click=criar)]
         janela = self._janela(f"Salvar projeto: {tela.titulo}", ft.Column([nome], tight=True), botoes, "Cancelar")
 
-    # abrir e excluir
+    # página "Minha conta"
 
-    async def listar(self, _=None) -> None:
-        await self._tentar(self._listar)
+    async def abrir_painel(self, _=None) -> None:
+        await self._tentar(self._abrir_painel)
 
-    async def _listar(self) -> None:
+    async def _abrir_painel(self) -> None:
         plano = await self.projetos.plano()
         projetos = await self.projetos.listar()
         titulos = {chave: t.titulo for chave, t in self.abas.salvaveis().items()}
+        sessao = self.projetos.autenticacao.sessao
+        if sessao is None:  # saiu da conta enquanto a página carregava
+            return
+        self.painel = PaginaConta(sessao, plano, projetos, titulos, self)
+        self.abas.mostrar_pagina(self.painel.raiz)
+        self.page.update()
 
-        def linha(p: Projeto) -> ft.Control:
-            async def abrir(_):
-                self._fechar(janela)
-                await self._tentar(lambda: self._abrir(p))
+    def fechar_painel(self, _=None) -> None:
+        self.abas.mostrar(self.abas.indice)
+        self.page.update()  # o botão clicado saiu da tela: a atualização automática não alcança o resto
 
-            def excluir(_):
-                self._fechar(janela)
-                self._confirmar("Excluir projeto", f'Excluir "{p.nome}"? Não dá para desfazer.', "Excluir",
-                                lambda: self._excluir(p))
+    async def exportar_dados(self, _=None) -> None:
+        await self._tentar(self._exportar_dados)
 
-            return ft.ListTile(
-                title=p.nome, subtitle=f"{titulos.get(p.tela, p.tela)} · {data_curta(p.atualizado_em)}",
-                on_click=abrir,
-                trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Excluir", on_click=excluir),
-            )
+    async def _exportar_dados(self) -> None:
+        plano, projetos = await self.projetos.plano(), await self.projetos.exportar()
+        sessao = self.projetos.autenticacao.sessao
+        if sessao is None:
+            raise SemLogin
+        dados = {"conta": {"nome": sessao.nome, "email": sessao.email, "plano": plano.nome}, "projetos": projetos}
+        await salvar_texto("pystruct_meus_dados.json", json.dumps(dados, ensure_ascii=False, indent=2))
 
-        itens = [linha(p) for p in projetos] or [ft.Text("Nenhum projeto salvo ainda.")]
-        janela = self._janela("Meus projetos", ft.Column(
-            [ft.Text(texto_uso(len(projetos), plano), color=ft.Colors.ON_SURFACE_VARIANT), *itens],
-            scroll=ft.ScrollMode.AUTO), [], "Fechar", altura=min(48 + 82 * len(itens), 420))
+    def pedir_exclusao_da_conta(self, _=None) -> None:
+        campo = ft.TextField(label=f"Digite {PALAVRA_EXCLUIR} para confirmar", autofocus=True)
+
+        async def excluir(_):
+            if (campo.value or "").strip().upper() != PALAVRA_EXCLUIR:
+                campo.error = f"Digite {PALAVRA_EXCLUIR}"
+                return
+            botao.disabled, campo.error = True, None
+            janela.update()
+            try:
+                await self.projetos.excluir_conta()
+            except (ErroProjeto, ErroLogin) as erro:
+                campo.error, botao.disabled = str(erro), False
+                return
+            self._fechar(janela)
+            await self.sair()
+            self._avisar("Sua conta e seus projetos foram excluídos.")
+
+        botao = ft.FilledButton("Excluir conta", on_click=excluir,
+                                style=ft.ButtonStyle(bgcolor=ft.Colors.ERROR, color=ft.Colors.ON_ERROR))
+        janela = self._janela("Excluir a conta?", ft.Column([
+            ft.Text("A conta e todos os projetos salvos serão apagados. Não dá para desfazer. "
+                    "Se quiser guardar uma cópia, exporte os dados antes."), campo], tight=True), [botao], "Cancelar")
+
+    # abrir, renomear e excluir projetos
+
+    def pedir_exclusao(self, projeto: Projeto) -> None:
+        self._confirmar("Excluir projeto", f'Excluir "{projeto.nome}"? Não dá para desfazer.', "Excluir",
+                        lambda: self._excluir(projeto))
+
+    def pedir_nome(self, projeto: Projeto) -> None:
+        campo = ft.TextField(label="Nome do projeto", value=projeto.nome, max_length=NOME_MAXIMO, autofocus=True)
+
+        async def renomear(_):
+            nome = (campo.value or "").strip()
+            if not nome:
+                campo.error = "Dê um nome ao projeto"
+                return
+            try:
+                novo = await self.projetos.renomear(projeto.id, nome)
+            except (ErroProjeto, ErroLogin) as erro:
+                campo.error = str(erro)
+                return
+            self.abertos = {tela: novo if p.id == novo.id else p for tela, p in self.abertos.items()}
+            self._fechar(janela)
+            await self.abrir_painel()
+
+        janela = self._janela("Renomear projeto", ft.Column([campo], tight=True),
+                              [ft.FilledButton("Renomear", on_click=renomear)], "Cancelar")
+
+    async def abrir(self, projeto: Projeto) -> None:
+        await self._tentar(lambda: self._abrir(projeto))
 
     async def _abrir(self, projeto: Projeto) -> None:
         if projeto.tela not in self.referencia:
@@ -214,7 +255,7 @@ class PainelProjetos:
     async def _excluir(self, projeto: Projeto) -> None:
         await self.projetos.excluir(projeto.id)
         self.abertos = {tela: p for tela, p in self.abertos.items() if p.id != projeto.id}
-        await self._listar()
+        await self._abrir_painel()
 
     # o login recarrega a página: o que foi digitado fica guardado no aparelho e volta depois
 

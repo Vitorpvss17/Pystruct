@@ -75,6 +75,18 @@ class Projetos:
         corpo = {"nome": nome, "formato": FORMATO, "entradas": entradas}
         return self._unico(await self._chamar("PATCH", f"projetos?id=eq.{id_}&select={RESUMO}", corpo))
 
+    async def renomear(self, id_: str, nome: str) -> Projeto:
+        return self._unico(await self._chamar("PATCH", f"projetos?id=eq.{id_}&select={RESUMO}", {"nome": nome}))
+
+    async def exportar(self) -> list[dict]:
+        """Tudo o que a conta guarda nos projetos, para o usuário baixar."""
+        campos = "nome,tela,formato,entradas,criado_em,atualizado_em"
+        return await self._chamar("GET", f"projetos?select={campos}&order=criado_em")
+
+    async def excluir_conta(self) -> None:
+        """Apaga a conta e, em cascata, os projetos e a assinatura. Não dá para desfazer."""
+        await self._chamar("POST", "rpc/excluir_minha_conta", {})
+
     async def excluir(self, id_: str) -> None:
         await self._chamar("DELETE", f"projetos?id=eq.{id_}")
 

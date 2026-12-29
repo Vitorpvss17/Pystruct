@@ -7,7 +7,9 @@ import flet as ft
 import pytest
 
 from pystruct.app.abas import Abas
-from pystruct.app.projetos import CHAVE_RASCUNHO, PainelProjetos, data_curta, preencher_nova, texto_uso
+from pystruct.app import projetos as modulo_projetos
+from pystruct.app.painel import data_curta, texto_uso
+from pystruct.app.projetos import CHAVE_RASCUNHO, PainelProjetos, preencher_nova
 from pystruct.app.tela_laje import TelaLaje
 from pystruct.app.tela_laje_inclinada import TelaEscada, TelaRampa
 from pystruct.app.tela_pavimento import TelaPavimento
@@ -145,6 +147,9 @@ class Banco:
             return self.erro
         if rota == "rpc/meu_plano":
             return 200, {"plano": "gratis", "limite": self.limite}
+        if rota == "rpc/excluir_minha_conta":
+            self.linhas = []
+            return 204, None
         if metodo == "POST":
             if len(self.linhas) >= self.limite:
                 return 400, {"code": "P0001", "message": "limite_de_projetos"}
@@ -226,20 +231,28 @@ def test_sessao_vencida_usa_a_que_outra_aba_ja_renovou():
 
 class Pagina:
     def __init__(self):
-        self.janelas = []
+        self.janelas, self.desenhos, self.abas = [], [], None
 
     def show_dialog(self, janela):
         janela.update = lambda: None  # fora de uma página de verdade
         self.janelas.append(janela)
 
     def update(self):
-        pass
+        self.desenhos.append(self.abas.conteudo.content)
 
 
 def painel(banco=None, aparelho=None):
     abas = Abas([TelaRampa, TelaLaje, TelaReferencias])
     aparelho = Aparelho() if aparelho is None else aparelho
-    return PainelProjetos(Pagina(), abas, Projetos(logado(aparelho), banco or Banco()), aparelho, None)
+    auth = logado(aparelho)
+
+    async def sair():
+        await auth.sair()
+        p.esquecer()
+
+    p = PainelProjetos(Pagina(), abas, Projetos(auth, banco or Banco()), aparelho, None, sair)
+    p.page.abas = abas
+    return p
 
 
 def ultima(p):
@@ -297,16 +310,93 @@ def test_abrir_pede_confirmacao_se_houver_dados_nao_salvos():
     assert p.abas.conteudo.content is p.abas.atual.raiz
 
 
-def test_lista_mostra_o_uso_e_exclui():
-    banco = Banco()
-    p = painel(banco)
-    salvar_como(p, "Casa")
-    asyncio.run(p.listar())
-    uso, item = ultima(p).content.content.controls
-    assert uso.value == "1 de 5 projetos (plano grátis)" and item.title == "Casa"
-    item.trailing.on_click(None)
+def com_painel(*nomes):
+    p = painel(Banco())
+    for i, nome in enumerate(nomes):
+        salvar_como(p, nome, "Salvar como novo" if i else "Salvar")
+    asyncio.run(p.abrir_painel())
+    return p, p.projetos._pedir
+
+
+def nomes_na_lista(p):
+    return [c.title for c in p.painel.lista.controls if isinstance(c, ft.ListTile)]
+
+
+def test_painel_mostra_o_uso_busca_sem_acento_e_volta():
+    p, _ = com_painel("Edifício", "Casa")
+    assert p.painel.uso.value == "2 de 5 projetos" and p.painel.barra.value == pytest.approx(0.4)
+    p.painel.busca.value = "edificio"
+    p.painel.filtrar()
+    assert nomes_na_lista(p) == ["Edifício"]
+    p.painel.busca.value = "rampa"  # também pela estrutura
+    p.painel.filtrar()
+    assert len(nomes_na_lista(p)) == 2
+    p.fechar_painel()
+    assert p.abas.pagina is None and p.page.desenhos[-1] is p.abas.atual.raiz
+
+
+def test_salvar_com_o_painel_aberto_nao_salva_a_aba_escondida():
+    p, _ = com_painel("Casa")
+    asyncio.run(p.salvar())
+    assert isinstance(ultima(p), ft.SnackBar)
+
+
+def test_renomear_pelo_painel():
+    p, banco = com_painel("Casa")
+    p.painel.lista.controls[0].trailing.controls[0].on_click(None)
+    campo = ultima(p).content.content.controls[0]
+    campo.value = " "
+    clicar(ultima(p), "Renomear")
+    assert campo.error and banco.linhas[0]["nome"] == "Casa"
+    campo.value = "Casa nova"
+    clicar(ultima(p), "Renomear")
+    assert nomes_na_lista(p) == ["Casa nova"] and p.abertos["rampa"].nome == "Casa nova"
+    assert banco.linhas[0]["entradas"]  # só o nome muda
+
+
+def test_excluir_projeto_pelo_painel():
+    p, banco = com_painel("Casa")
+    p.painel.lista.controls[0].trailing.controls[1].on_click(None)
     clicar(ultima(p), "Excluir")
-    assert banco.linhas == [] and p.abertos == {}
+    assert banco.linhas == [] and p.abertos == {} and nomes_na_lista(p) == []
+
+
+def test_exportar_dados(monkeypatch):
+    p, _ = com_painel("Edifício")
+    salvos = {}
+
+    async def salvar(nome, texto):
+        salvos[nome] = json.loads(texto)
+
+    monkeypatch.setattr(modulo_projetos, "salvar_texto", salvar)
+    asyncio.run(p.exportar_dados())
+    dados = salvos["pystruct_meus_dados.json"]
+    assert dados["conta"] == {"nome": "", "email": "ana@exemplo.com", "plano": "gratis"}
+    assert dados["projetos"][0]["nome"] == "Edifício" and "campos" in dados["projetos"][0]["entradas"]
+
+
+def test_excluir_conta_exige_a_palavra_e_sai():
+    p, banco = com_painel("Casa")
+    p.pedir_exclusao_da_conta()
+    janela = ultima(p)
+    clicar(janela, "Excluir conta")
+    assert janela.content.content.controls[1].error and len(banco.linhas) == 1
+    janela.content.content.controls[1].value = "excluir"
+    clicar(janela, "Excluir conta")
+    assert banco.linhas == [] and p.projetos.autenticacao.sessao is None
+    assert p.abas.pagina is None and p.abertos == {}
+    assert p.page.desenhos[-1] is p.abas.atual.raiz  # a conta excluída some da tela
+
+
+def test_falha_ao_excluir_a_conta_nao_sai():
+    p, banco = com_painel("Casa")
+    p.pedir_exclusao_da_conta()
+    janela = ultima(p)
+    janela.content.content.controls[1].value = "EXCLUIR"
+    banco.erro = http.SemConexao
+    clicar(janela, "Excluir conta")
+    assert "Sem conexão" in janela.content.content.controls[1].error
+    assert p.projetos.autenticacao.sessao and p.abas.pagina is not None and not janela.actions[-1].disabled
 
 
 def test_depois_de_sair_o_projeto_na_tela_conta_como_nao_salvo():
@@ -354,6 +444,6 @@ def test_rascunho_estragado_nao_impede_o_app_de_abrir():
 
 
 def test_textos():
-    assert texto_uso(1, Plano("pago", None)) == "1 projeto (plano pago, sem limite)"
+    assert texto_uso(1, Plano("pago", None)) == "1 projeto, sem limite"
     assert data_curta("2026-12-29T15:00:00.12345+00:00").startswith("29/12/2026")
     assert data_curta("") == ""
