@@ -7,9 +7,14 @@ import flet as ft
 
 from ..conta import config
 from ..conta.autenticacao import Autenticacao, ErroLogin, Sessao, endereco_limpo
+from ..conta.projetos import Projetos
+from .abas import Abas
+from .projetos import PainelProjetos
 
 
 class BotaoConta(ft.Container):
+    projetos: PainelProjetos  # definido por `instalar`: os dois se usam
+
     def __init__(self, autenticacao: Autenticacao):
         super().__init__(padding=ft.Padding.only(right=12))
         self.autenticacao = autenticacao
@@ -35,27 +40,33 @@ class BotaoConta(ft.Container):
         except ErroLogin as erro:
             self.page.show_dialog(ft.SnackBar(str(erro)))
         self.update()
+        await self.projetos.recuperar_rascunho()
 
     async def entrar(self, _=None) -> None:
+        await self.projetos.guardar_rascunho()
         endereco = await self.autenticacao.comecar(self.page.url or "")
         # na mesma aba: não depende de pop-up e o retorno recarrega o app já com o código
         await ft.UrlLauncher().launch_url(endereco, web_only_window_name="_self")
 
     async def sair(self, _=None) -> None:
         await self.autenticacao.sair()
+        self.projetos.esquecer()
         self.mostrar(None)
 
 
-def instalar(page: ft.Page) -> None:
-    """Põe a conta na barra superior, se o login estiver configurado."""
+def instalar(page: ft.Page, abas: Abas) -> None:
+    """Põe a conta e os projetos na barra superior, se o login estiver configurado."""
     dados = config.carregar()
     if dados is None or not page.web:
         return
-    botao = BotaoConta(Autenticacao(dados, ft.SharedPreferences()))
+    aparelho = ft.SharedPreferences()
+    autenticacao = Autenticacao(dados, aparelho)
+    botao = BotaoConta(autenticacao)
+    botao.projetos = PainelProjetos(page, abas, Projetos(autenticacao), aparelho, botao.entrar)
     # páginas estáticas que o `publicar_web.py` põe ao lado do app
     site = endereco_limpo(page.url or "")
     termos = ft.TextButton("Termos", url=urljoin(site, "termos.html"))
     privacidade = ft.TextButton("Privacidade", url=urljoin(site, "privacidade.html"))
-    page.appbar = ft.AppBar(title=ft.Text("Pystruct"), actions=[termos, privacidade, botao])
+    page.appbar = ft.AppBar(title=ft.Text("Pystruct"), actions=[termos, privacidade, *botao.projetos.botoes, botao])
     page.update()  # `iniciar` usa `botao.page`, que só existe depois que a barra entra na página
     page.run_task(botao.iniciar)

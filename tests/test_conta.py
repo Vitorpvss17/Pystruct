@@ -8,6 +8,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from pystruct.app import conta
+from pystruct.app.abas import Abas
+from pystruct.app.tela_laje_inclinada import TelaRampa
 from pystruct.conta import config, http
 from pystruct.conta.autenticacao import (
     CHAVE_SESSAO, CHAVE_VERIFICADOR, Autenticacao, ErroLogin, desafio, endereco_limpo,
@@ -159,7 +161,7 @@ def test_barra_entra_na_pagina_antes_de_retomar_o_login(monkeypatch):
     monkeypatch.setenv(config.VAR_URL, "https://x.supabase.co")
     monkeypatch.setenv(config.VAR_CHAVE, "sb_publishable_x")
     pagina = Pagina()
-    conta.instalar(pagina)
+    conta.instalar(pagina, Abas([TelaRampa]))
     assert pagina.chamadas == [("update", True), ("run_task", "iniciar")]
     assert [link.url for link in pagina.appbar.actions[:2]] == [
         "https://x.github.io/Pystruct/termos.html", "https://x.github.io/Pystruct/privacidade.html"]
@@ -168,5 +170,5 @@ def test_barra_entra_na_pagina_antes_de_retomar_o_login(monkeypatch):
 def test_sem_configuracao_a_tela_nao_muda(monkeypatch):
     monkeypatch.delenv(config.VAR_URL, raising=False)
     pagina = Pagina()
-    conta.instalar(pagina)
+    conta.instalar(pagina, Abas([TelaRampa]))
     assert pagina.appbar is None and pagina.chamadas == []

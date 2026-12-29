@@ -13,7 +13,7 @@ from ..formatacao import formatar
 from ..historico.viga import historico_analise, historico_secao
 from . import desenho_viga
 from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, PainelHistorico,
-                          ler_campos, linha_erro, salvar_texto, secao)
+                          ler_campos, ler_controles, linha_erro, preencher_controles, salvar_texto, secao)
 from .desenho import Desenho
 from .tela_laje import NOMES_AGREGADO
 
@@ -68,6 +68,13 @@ class CamposBalanco:
         for campo in self.campos.values():
             campo.disabled = not self.ativo
             campo.error = None
+
+    def controles_salvos(self) -> dict[str, ft.Control]:
+        return {"ativo": self.chave, **self.campos}
+
+    def importar(self, valores: dict) -> None:
+        preencher_controles(self.controles_salvos(), valores)
+        self._habilitar()
 
     def campos_ativos(self) -> dict[str, CampoNumero]:
         return self.campos if self.ativo else {}
@@ -155,6 +162,26 @@ class PaginaAnalise:
 
         self.limpar_resultado()
         self.adicionar_vao()
+
+    # projeto salvo
+
+    def exportar(self) -> dict:
+        return {
+            "vaos": [ler_controles(campos) for campos in self.vaos],
+            "balanco_esq": ler_controles(self.bal_esq.controles_salvos()),
+            "balanco_dir": ler_controles(self.bal_dir.controles_salvos()),
+            "secao": ler_controles(self.secao),
+        }
+
+    def importar(self, entradas: dict) -> None:
+        for i, valores in enumerate(entradas["vaos"]):
+            if i:  # a tela nova já vem com o primeiro
+                self.adicionar_vao()
+            preencher_controles(self.vaos[i], valores)
+        self.bal_esq.importar(entradas["balanco_esq"])
+        self.bal_dir.importar(entradas["balanco_dir"])
+        preencher_controles(self.secao, entradas["secao"])
+        self.atualizar_esquema()
 
     # vãos
 
@@ -330,6 +357,9 @@ class PaginaDimensionamento:
         self.ultimo: tuple[viga.DadosSecaoViga, viga.ResultadoSecaoViga] | None = None
         # vão da análise cujo momento positivo está em Mk: só então a flecha é verificada
         self.analise_flecha: tuple[viga_continua.ResultadoViga, int] | None = None
+        # rótulos dos esforços vindos da análise; None quando digitados à mão
+        self.origem_mk: str | None = None
+        self.origem_vk: str | None = None
         self.resultado = CartaoResultado(Memoria("Viga - dimensionamento da seção", "memoria_secao_viga.txt", refs.textos("nbr6118", "cortante", "vigas")))
 
         self.mk = CampoNumero(Entrada("mk", "Mk - em módulo", "kN·m"))
@@ -395,12 +425,37 @@ class PaginaDimensionamento:
         self.campos.update(novos)
         return list(novos.values())
 
+    # projeto salvo
+
+    def _controles_salvos(self) -> dict[str, ft.Control]:
+        return {**self.campos, "vk": self.vk, "modelo": self.modelo, "theta": self.theta,
+                "reduzir": self.chave_reducao, **{f"reducao_{n}": c for n, c in self.reducao.items()},
+                **{f"flecha_{n}": c for n, c in self.campos_flecha.items()}, "agregado": self.agregado}
+
+    def exportar(self) -> dict:
+        return {"campos": ler_controles(self._controles_salvos()),
+                "origem_mk": self.origem_mk, "origem_vk": self.origem_vk}
+
+    def importar(self, entradas: dict, analise: PaginaAnalise) -> None:
+        """Preenche a página e refaz a ligação com a análise recalculada, se os esforços ainda forem os dela."""
+        preencher_controles(self._controles_salvos(), entradas["campos"])
+        self._modelo_alterado()
+        self._reducao_alterada()
+        origem = entradas.get("origem_mk")
+        if origem in analise.momentos and formatar(abs(analise.momentos[origem])) == self.mk.value:
+            self.usar_esforcos((origem, analise.momentos[origem]), analise=analise.resultado)
+        origem = entradas.get("origem_vk")
+        if origem in analise.cortantes and formatar(abs(analise.cortantes[origem])) == self.vk.value:
+            self._usar_cortante(origem, analise.cortantes[origem])
+
     def _mk_alterado(self, _=None) -> None:
+        self.origem_mk = None
         self.mk.error = None
         self.mk.helper = None
         self.analise_flecha = None  # Mk digitado à mão não tem vão para a flecha
 
     def _vk_alterado(self, _=None) -> None:
+        self.origem_vk = None
         self.vk.error = None
         self.vk.helper = None
 
@@ -412,6 +467,12 @@ class PaginaDimensionamento:
         for campo in self.reducao.values():
             campo.disabled = not self.chave_reducao.value
             campo.error = None
+
+    def _usar_cortante(self, origem: str, valor: float) -> None:
+        self.origem_vk = origem
+        self.vk.value = formatar(abs(valor))
+        self.vk.error = None
+        self.vk.helper = f"da análise: {origem}"
 
     def usar_esforcos(
         self, momento: Esforco, cortante: Esforco | None = None, q: float | None = None,
@@ -425,14 +486,12 @@ class PaginaDimensionamento:
         self.analise_flecha = None
         if analise is not None and origem.startswith("Vão ") and origem.endswith("(positivo)"):
             self.analise_flecha = (analise, int(origem.split()[1]) - 1)
+        self.origem_mk = origem
         self.mk.value = formatar(abs(valor))
         self.mk.error = None
         self.mk.helper = f"da análise: {origem.split(' (')[0]}"
         if cortante is not None:
-            origem, valor = cortante
-            self.vk.value = formatar(abs(valor))
-            self.vk.error = None
-            self.vk.helper = f"da análise: {origem}"
+            self._usar_cortante(*cortante)
         if q is not None:
             self.reducao["q"].value = formatar(q)
             self.reducao["q"].error = None
@@ -596,6 +655,7 @@ class PaginaDimensionamento:
 
 class TelaViga:
     titulo = "Viga"
+    chave = "viga"
 
     def __init__(self):
         self.dimensionamento = PaginaDimensionamento()
@@ -616,6 +676,24 @@ class TelaViga:
             [ft.Text(self.titulo, theme_style=ft.TextThemeStyle.HEADLINE_SMALL), self.abas],
             expand=True,
         )
+
+    def exportar(self) -> dict:
+        return {
+            "analise": self.analise.exportar(),
+            "dimensionamento": self.dimensionamento.exportar(),
+            "calculado": {"analise": self.analise.resultado is not None,
+                          "dimensionamento": self.dimensionamento.ultimo is not None},
+        }
+
+    def importar(self, entradas: dict) -> None:
+        """Preenche uma tela nova com um projeto salvo e recalcula."""
+        calculado = entradas.get("calculado") or {}
+        self.analise.importar(entradas["analise"])
+        if calculado.get("analise"):
+            self.analise.calcular()
+        self.dimensionamento.importar(entradas["dimensionamento"], self.analise)
+        if calculado.get("dimensionamento"):
+            self.dimensionamento.calcular()
 
     def dimensionar_esforcos(self, momento: Esforco, cortante: Esforco | None, q: float | None = None) -> None:
         self.dimensionamento.usar_esforcos(momento, cortante, q, self.analise.resultado)

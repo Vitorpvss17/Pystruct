@@ -9,7 +9,8 @@ from ..calculo.laje_inclinada import SecaoLaje
 from ..formatacao import formatar
 from ..historico import Etapa
 from ..historico.inclinada import historico_escada, historico_rampa
-from .componentes import CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, secao
+from .componentes import (CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, ler_controles,
+                          preencher_controles, secao)
 
 ESPESSURA = [Entrada("espessura", "Espessura da laje", "cm")]
 MATERIAIS = [
@@ -28,6 +29,7 @@ class TelaLajeInclinada:
     """Monta a tela a partir das entradas; as subclasses definem geometria e cálculo."""
 
     titulo = ""
+    chave = ""  # identifica a tela nos projetos salvos: não mude
     geometria: list[Entrada] = []
     referencias: tuple[str, ...] = refs.textos("nbr6118", "flexao2015")
 
@@ -68,7 +70,21 @@ class TelaLajeInclinada:
         self.campos.update(novos)
         return list(novos.values())
 
+    # projeto salvo
+
+    def exportar(self) -> dict:
+        return {"campos": ler_controles(self.controles_salvos()), "calculado": bool(self.resultado.linhas)}
+
+    def importar(self, entradas: dict) -> None:
+        """Preenche uma tela nova com um projeto salvo e recalcula."""
+        preencher_controles(self.controles_salvos(), entradas["campos"])
+        if entradas.get("calculado"):
+            self.calcular()
+
     # pontos de extensão
+
+    def controles_salvos(self) -> dict[str, ft.Control]:
+        return dict(self.campos)
 
     def controles_extras(self) -> list[ft.Control]:
         """Controles de carga além do revestimento."""
@@ -122,6 +138,7 @@ class TelaLajeInclinada:
 
 class TelaRampa(TelaLajeInclinada):
     titulo = "Rampa"
+    chave = "rampa"
     geometria = [
         Entrada("v", "V - distância vertical", "m"),
         Entrada("h", "H - distância horizontal", "m"),
@@ -139,6 +156,7 @@ class TelaRampa(TelaLajeInclinada):
 
 class TelaEscada(TelaLajeInclinada):
     titulo = "Escada"
+    chave = "escada"
     referencias = TelaLajeInclinada.referencias + refs.textos("melges")
     geometria = [
         Entrada("h", "H - vão horizontal", "m"),
@@ -149,6 +167,9 @@ class TelaEscada(TelaLajeInclinada):
     def controles_extras(self) -> list[ft.Control]:
         self.acesso = ft.Switch(label="Escada com acesso", value=True, col=12)
         return [self.acesso]
+
+    def controles_salvos(self) -> dict[str, ft.Control]:
+        return {**self.campos, "com_acesso": self.acesso}
 
     def valores_extras(self) -> dict:
         return {"com_acesso": bool(self.acesso.value)}
