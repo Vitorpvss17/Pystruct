@@ -172,3 +172,15 @@ def test_sem_configuracao_a_tela_nao_muda(monkeypatch):
     pagina = Pagina()
     conta.instalar(pagina, Abas([TelaRampa]))
     assert pagina.appbar is None and pagina.chamadas == []
+
+
+def test_sair_redesenha_a_barra(monkeypatch):
+    monkeypatch.setenv(config.VAR_URL, "https://x.supabase.co")
+    monkeypatch.setenv(config.VAR_CHAVE, "sb_publishable_x")
+    pagina = Pagina()
+    conta.instalar(pagina, Abas([TelaRampa]))
+    botao = pagina.appbar.actions[-1]
+    monkeypatch.setattr(conta.BotaoConta, "page", pagina)
+    botao.autenticacao = montar(aparelho=Aparelho())[0]
+    asyncio.run(botao.sair())
+    assert pagina.chamadas[-1][0] == "update" and botao.content.content == "Entrar com Google"

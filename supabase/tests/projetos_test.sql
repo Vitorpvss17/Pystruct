@@ -50,7 +50,7 @@ select is_empty($$delete from public.projetos returning id$$, 'nem exclui');
 
 -- Ana no plano pago
 reset role;
-select is((select count(*)::int from public.projetos), 4, 'os projetos da Ana continuam lá');
+select is((select count(*)::int from public.projetos where usuario_id = '00000000-0000-0000-0000-00000000000a'), 4, 'os projetos da Ana continuam lá');
 insert into public.assinaturas (usuario_id, plano) values ('00000000-0000-0000-0000-00000000000a', 'pago');
 set local role authenticated;
 select is_empty($$select * from public.assinaturas$$, 'Bia não lê a assinatura da Ana');
