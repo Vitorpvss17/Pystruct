@@ -10,8 +10,8 @@ from ..export import autocad
 from ..formatacao import formatar, ler_numero
 from ..historico.laje import historico_laje
 from . import desenho_laje
-from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, salvar_texto,
-                          secao)
+from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos,
+                          ler_controles, preencher_controles, salvar_texto, secao)
 from .desenho import Desenho
 
 GEOMETRIA = [
@@ -61,6 +61,7 @@ def bordas_do_resultado(invertida: bool) -> dict[str, str]:
 
 class TelaLaje:
     titulo = "Laje"
+    chave = "laje"
 
     def __init__(self):
         self.campos: dict[str, CampoNumero] = {}
@@ -144,6 +145,22 @@ class TelaLaje:
 
     def bordas(self) -> dict[str, Vinculo]:
         return {borda: Vinculo(dropdown.value) for borda, dropdown in self.vinculos.items()}
+
+    # projeto salvo
+
+    def _controles_salvos(self) -> dict[str, ft.Control]:
+        return {**self.campos, **{f"borda_{b}": d for b, d in self.vinculos.items()},
+                "agregado": self.agregado, "direcao_parede": self.direcao_parede}
+
+    def exportar(self) -> dict:
+        return {"campos": ler_controles(self._controles_salvos()), "calculado": bool(self.resultado.linhas)}
+
+    def importar(self, entradas: dict) -> None:
+        """Preenche uma tela nova com um projeto salvo e recalcula."""
+        preencher_controles(self._controles_salvos(), entradas["campos"])
+        self._entrada_alterada()
+        if entradas.get("calculado"):
+            self.calcular()
 
     def _vao(self, nome: str) -> float:
         """Vão digitado para o desenho; 0 enquanto o campo estiver vazio ou inválido."""

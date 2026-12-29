@@ -58,6 +58,24 @@ def ler_campos(campos: dict[str, CampoNumero]) -> dict[str, float] | None:
     return valores if ok else None
 
 
+def ler_controles(controles: dict[str, ft.Control]) -> dict[str, str | bool]:
+    """O conteúdo dos campos como está na tela, mesmo incompleto, para salvar o projeto."""
+    return {nome: bool(c.value) if isinstance(c, ft.Switch) else c.value or "" for nome, c in controles.items()}
+
+
+def preencher_controles(controles: dict[str, ft.Control], valores: dict) -> None:
+    """Desfaz `ler_controles`. Campo que o projeto não tem fica com o valor padrão; valor inválido é ValueError."""
+    for nome, controle in controles.items():
+        if nome not in valores:
+            continue
+        valor = valores[nome]
+        if not isinstance(valor, bool if isinstance(controle, ft.Switch) else str):
+            raise ValueError(f"valor inválido em {nome}")
+        if isinstance(controle, ft.Dropdown) and valor not in [o.key for o in controle.options]:
+            raise ValueError(f"opção inválida em {nome}")
+        controle.value = valor
+
+
 async def salvar_texto(nome: str, texto: str) -> None:
     """Salva o texto num arquivo escolhido pelo usuário; no navegador vira um download."""
     extensao = nome.rsplit(".", 1)[-1]

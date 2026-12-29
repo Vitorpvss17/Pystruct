@@ -12,8 +12,8 @@ from ..export import autocad
 from ..formatacao import formatar
 from ..historico.laje import historico_pavimento
 from . import desenho_laje
-from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos, salvar_texto,
-                          secao)
+from .componentes import (COLUNAS_CAMPO, CampoNumero, CartaoResultado, Entrada, Linha, Memoria, ler_campos,
+                          ler_controles, preencher_controles, salvar_texto, secao)
 from .desenho import Desenho
 from .tela_laje import FLECHA, NOMES_AGREGADO, NOMES_DIRECAO_PAREDE, NOMES_VINCULO, TelaLaje
 
@@ -99,6 +99,10 @@ class CamposLaje:
     def bordas(self) -> dict[str, Vinculo]:
         return {borda: Vinculo(d.value) for borda, d in self.vinculos.items()}
 
+    def controles_salvos(self) -> dict[str, ft.Control]:
+        return {**self.campos, **{f"borda_{b}": d for b, d in self.vinculos.items()},
+                "direcao_parede": self.direcao_parede}
+
     def retangulo(self) -> tuple[float, float, float, float]:
         """Retângulo digitado (m) para o desenho; vazio enquanto algum campo for inválido."""
         try:
@@ -118,6 +122,7 @@ class CamposLaje:
 
 class TelaPavimento:
     titulo = "Pavimento"
+    chave = "pavimento"
 
     def __init__(self):
         self.lajes: list[CamposLaje] = []
@@ -194,6 +199,26 @@ class TelaPavimento:
         novos = {e.nome: CampoNumero(e) for e in entradas}
         self.campos.update(novos)
         return list(novos.values())
+
+    # projeto salvo
+
+    def exportar(self) -> dict:
+        return {
+            "campos": ler_controles({**self.campos, "agregado": self.agregado}),
+            "lajes": [ler_controles(c.controles_salvos()) for c in self.lajes],
+            "calculado": bool(self.resultado.linhas),
+        }
+
+    def importar(self, entradas: dict) -> None:
+        """Preenche uma tela nova com um projeto salvo e recalcula."""
+        preencher_controles({**self.campos, "agregado": self.agregado}, entradas["campos"])
+        for i, valores in enumerate(entradas["lajes"]):
+            if i:  # a tela nova já vem com a primeira
+                self.adicionar_laje()
+            preencher_controles(self.lajes[i].controles_salvos(), valores)
+        self._entrada_alterada()
+        if entradas.get("calculado"):
+            self.calcular()
 
     # lista de lajes
 

@@ -101,6 +101,14 @@ class Autenticacao:
                 "pkce", {"auth_code": parametros["code"][0], "code_verifier": verificador})
         return await self._recuperar()
 
+    async def sessao_valida(self) -> Sessao | None:
+        """A sessão atual, renovada se estiver para vencer. None se não houver login."""
+        if self.sessao and self.sessao.expira_em - FOLGA > time.time():
+            return self.sessao
+        # relê o aparelho: outra aba pode já ter renovado, e o código de renovação só vale uma vez
+        self.sessao = None
+        return await self._recuperar()
+
     async def sair(self) -> None:
         sessao, self.sessao = self.sessao, None
         await self.armazenamento.remove(CHAVE_SESSAO)
